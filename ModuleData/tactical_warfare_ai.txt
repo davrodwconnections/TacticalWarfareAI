@@ -18,6 +18,8 @@ EnableOpponentReading       = true
 EnableMoraleShock           = true
 EnableCavalryCycle          = true
 EnableAntiCavalrySpear      = true
+EnableEngagementPairing     = true
+EnableCavalryRouting        = true
 VerboseLogging              = false
 
 # ---------------------------------------------------------------- performance
@@ -234,3 +236,58 @@ AntiCavalrySidearmFavor = 0.30
 BraceStandFirmFactor    = 4.0
 BraceAggressionFactor   = 0.45
 BraceGuardFactor        = 1.25
+
+# ------------------------------------------------- feature 14: the melee stops being a ball
+# When the native tactic charges, it releases every man from his slot. From then on each one
+# runs at whoever is nearest, both lines collapse inward, and the fight becomes a scrum with
+# eight men crowding one and nobody able to swing.
+#
+# Ten men fighting do not form a ball. Each picks somebody and squares up, and you get ten
+# separate fights spread over the ground, with the occasional two-on-one. Chaotic, but with
+# coherent distance between the pairs. That is what this reproduces:
+#
+#   * Each man CLAIMS one opponent and keeps him. He does not re-shop every tenth of a second,
+#     which is half of what produces the swirl. DuelBreakDistance is when he gives up on him.
+#   * An enemy takes at most MaxClaimantsPerEnemy men. The third to arrive does not pile on.
+#   * He prefers whoever is IN FRONT (EngagementFrontalWeight). Crossing twelve metres past two
+#     other fights to reach a "better" target is the other half of the swirl.
+#   * A man who finds nobody free HOLDS HIS PLACE instead of shouldering in. This is the part
+#     that actually stops the ball forming.
+#
+# Feature 4's side-stepping is suppressed for a man already paired off: circling your opponent
+# is itself part of what makes a melee look like a whirlpool.
+MaxClaimantsPerEnemy      = 2
+EngagementRadius          = 6
+EngagementContactDistance = 4
+DuelBreakDistance         = 9
+EngagementDistanceWeight  = 10
+EngagementFrontalWeight   = 45
+UnclaimedBonus            = 25
+HoldLineWhenUnmatched     = true
+
+# ------------------------------------ feature 15: cavalry goes AROUND its own infantry
+# Every movement order in this mod and in the base game points in a straight line at the
+# destination, and nothing checks what is standing in between. When the answer is "our own
+# shield wall", the horses pile into the backs of their own men and the charge is over
+# before it reached anybody. Features 1 and 12 made this worse, since they issue more
+# waypoints than vanilla does.
+#
+#   * Before an order goes out, the straight line is tested against friendly melee
+#     formations, and a blocked destination is slid sideways past the nearer edge.
+#   * The curve is EMERGENT: orders are re-issued every formation beat and re-cleared from
+#     wherever the squadron now stands, so the path bends around the obstacle without
+#     anybody storing a route. There is no waypoint state to leak between battles.
+#   * A detour computed in flat 2D can land across a ravine, so the navmesh is asked
+#     whether the destination is really walkable (CavalryMaxDetourRatio rejects a point
+#     that is only reachable the long way round).
+#   * Prevention rather than cure: cavalry re-forms on the WING of the friendly line, not
+#     behind its centre. That is where it was historically deployed, for exactly this
+#     reason — cavalry parked on the flank never has to cross its own army at all.
+CavalryLaneClearance           = 8
+CavalryDetourMargin            = 12
+EnableCavalryReachabilityCheck = true
+CavalryPathAgentRadius         = 1.5
+CavalryMaxDetourRatio          = 2.5
+EnableCavalryWingStaging       = true
+CavalryWingOffset              = 25
+CavalryWingSetback             = 20

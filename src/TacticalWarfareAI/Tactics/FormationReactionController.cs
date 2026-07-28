@@ -267,6 +267,10 @@ namespace TacticalWarfareAI.Tactics
                 return;
             }
 
+            // FEATURE 15: the flanking waypoint is computed from geometry alone, so it happily
+            // routes the squadron straight through our own shield wall. Bend it round first.
+            waypoint = CavalryRouting.ClearRoute(f, waypoint);
+
             // Re-issuing an identical move order every pass makes horses stutter. Only send a
             // new one when the flank point has actually drifted.
             if (hasState && !state.Committed && state.Waypoint.DistanceSquared(waypoint) < 25f) return;
@@ -274,6 +278,10 @@ namespace TacticalWarfareAI.Tactics
             WorldPosition wp = target.CachedMedianPosition;
             wp.SetVec2(waypoint);
             if (!wp.IsValid) return;
+
+            // A detour computed in flat 2D can land on the far side of a ravine.
+            WorldPosition here = f.CachedMedianPosition;
+            if (!CavalryRouting.IsReachable(f, here, wp)) return;
 
             f.SetMovementOrder(MovementOrder.MovementOrderMove(wp));
             f.SetFacingOrder(FacingOrder.FacingOrderLookAtEnemy);

@@ -30,6 +30,8 @@ namespace TacticalWarfareAI.Core
         public static bool EnableMoraleShock           = true;   // feature 11
         public static bool EnableCavalryCycle          = true;   // feature 12
         public static bool EnableAntiCavalrySpear      = true;   // feature 13
+        public static bool EnableEngagementPairing     = true;   // feature 14
+        public static bool EnableCavalryRouting        = true;   // feature 15
         public static bool VerboseLogging              = false;
 
         // ------------------------------------------------------- performance budgets
@@ -326,6 +328,59 @@ namespace TacticalWarfareAI.Core
         /// <summary>Guard multiplier while set against a charge.</summary>
         public static float BraceGuardFactor = 1.25f;
 
+        // -------------------------------------------- feature 14: engagement pairing
+        /// <summary>How many men may be on one enemy. 2 gives the occasional 2-on-1 without letting a knot form.</summary>
+        public static int MaxClaimantsPerEnemy = 2;
+
+        /// <summary>Radius (m) a man searches for someone to fight.</summary>
+        public static float EngagementRadius = 6f;
+
+        /// <summary>An enemy this close (m) means the man is in a fight and this feature applies.</summary>
+        public static float EngagementContactDistance = 4f;
+
+        /// <summary>Once this far (m) from his opponent, the duel is over and he re-chooses.</summary>
+        public static float DuelBreakDistance = 9f;
+
+        /// <summary>Weight on distance when choosing. Higher = strongly prefers the nearest.</summary>
+        public static float EngagementDistanceWeight = 10f;
+
+        /// <summary>Weight on being in front. Higher = refuses to cross the field for a target.</summary>
+        public static float EngagementFrontalWeight = 45f;
+
+        /// <summary>Score bonus for an enemy nobody is fighting yet. Spreads the melee into pairs.</summary>
+        public static float UnclaimedBonus = 25f;
+
+        /// <summary>
+        /// When no free opponent is in reach, pin the man to his formation slot instead of
+        /// letting him shoulder into a full fight. This is the behaviour that stops the ball.
+        /// </summary>
+        public static bool HoldLineWhenUnmatched = true;
+
+        // ----------------------------------------- feature 15: cavalry routing
+        /// <summary>Half-width margin (m) added to a friendly formation before it counts as blocking the lane.</summary>
+        public static float CavalryLaneClearance = 8f;
+
+        /// <summary>Extra distance (m) the detour is pushed past the obstacle's edge.</summary>
+        public static float CavalryDetourMargin = 12f;
+
+        /// <summary>Sub-switch: reject destinations the formation cannot actually walk to.</summary>
+        public static bool EnableCavalryReachabilityCheck = true;
+
+        /// <summary>Agent radius (m) passed to the navmesh path query.</summary>
+        public static float CavalryPathAgentRadius = 1.5f;
+
+        /// <summary>Reject a destination whose real path is longer than this multiple of the straight line.</summary>
+        public static float CavalryMaxDetourRatio = 2.5f;
+
+        /// <summary>Sub-switch: stage and rally cavalry off the wing rather than behind the centre.</summary>
+        public static bool EnableCavalryWingStaging = true;
+
+        /// <summary>How far beyond the friendly line's own edge (m) the wing station sits.</summary>
+        public static float CavalryWingOffset = 25f;
+
+        /// <summary>How far behind the friendly line (m) the wing station sits.</summary>
+        public static float CavalryWingSetback = 20f;
+
         // ------------------------------------------------------------------ loading
         public static void Load(string moduleDataDirectory)
         {
@@ -376,6 +431,8 @@ namespace TacticalWarfareAI.Core
                 case "EnableMoraleShock":           EnableMoraleShock           = ParseBool(value, EnableMoraleShock); break;
                 case "EnableCavalryCycle":          EnableCavalryCycle          = ParseBool(value, EnableCavalryCycle); break;
                 case "EnableAntiCavalrySpear":      EnableAntiCavalrySpear      = ParseBool(value, EnableAntiCavalrySpear); break;
+                case "EnableEngagementPairing":     EnableEngagementPairing     = ParseBool(value, EnableEngagementPairing); break;
+                case "EnableCavalryRouting":        EnableCavalryRouting        = ParseBool(value, EnableCavalryRouting); break;
                 case "VerboseLogging":              VerboseLogging              = ParseBool(value, VerboseLogging); break;
 
                 case "AgentPassInterval":       AgentPassInterval       = ParseFloat(value, AgentPassInterval); break;
@@ -403,6 +460,24 @@ namespace TacticalWarfareAI.Core
                 case "ReferenceWeaponReach": ReferenceWeaponReach = ParseFloat(value, ReferenceWeaponReach); break;
                 case "MinSpacingFactor":     MinSpacingFactor     = ParseFloat(value, MinSpacingFactor); break;
                 case "MaxSpacingFactor":     MaxSpacingFactor     = ParseFloat(value, MaxSpacingFactor); break;
+                case "CavalryLaneClearance":            CavalryLaneClearance            = ParseFloat(value, CavalryLaneClearance); break;
+                case "CavalryDetourMargin":             CavalryDetourMargin             = ParseFloat(value, CavalryDetourMargin); break;
+                case "EnableCavalryReachabilityCheck":  EnableCavalryReachabilityCheck  = ParseBool(value, EnableCavalryReachabilityCheck); break;
+                case "CavalryPathAgentRadius":          CavalryPathAgentRadius          = ParseFloat(value, CavalryPathAgentRadius); break;
+                case "CavalryMaxDetourRatio":           CavalryMaxDetourRatio           = ParseFloat(value, CavalryMaxDetourRatio); break;
+                case "EnableCavalryWingStaging":        EnableCavalryWingStaging        = ParseBool(value, EnableCavalryWingStaging); break;
+                case "CavalryWingOffset":               CavalryWingOffset               = ParseFloat(value, CavalryWingOffset); break;
+                case "CavalryWingSetback":              CavalryWingSetback              = ParseFloat(value, CavalryWingSetback); break;
+
+                case "MaxClaimantsPerEnemy":      MaxClaimantsPerEnemy      = ParseInt(value, MaxClaimantsPerEnemy); break;
+                case "EngagementRadius":          EngagementRadius          = ParseFloat(value, EngagementRadius); break;
+                case "EngagementContactDistance": EngagementContactDistance = ParseFloat(value, EngagementContactDistance); break;
+                case "DuelBreakDistance":         DuelBreakDistance         = ParseFloat(value, DuelBreakDistance); break;
+                case "EngagementDistanceWeight":  EngagementDistanceWeight  = ParseFloat(value, EngagementDistanceWeight); break;
+                case "EngagementFrontalWeight":   EngagementFrontalWeight   = ParseFloat(value, EngagementFrontalWeight); break;
+                case "UnclaimedBonus":            UnclaimedBonus            = ParseFloat(value, UnclaimedBonus); break;
+                case "HoldLineWhenUnmatched":     HoldLineWhenUnmatched     = ParseBool(value, HoldLineWhenUnmatched); break;
+
                 case "CasualtyMoraleHit":       CasualtyMoraleHit       = ParseFloat(value, CasualtyMoraleHit); break;
                 case "CasualtyShockRadius":     CasualtyShockRadius     = ParseFloat(value, CasualtyShockRadius); break;
                 case "CaptainLossMoraleHit":    CaptainLossMoraleHit    = ParseFloat(value, CaptainLossMoraleHit); break;

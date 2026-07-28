@@ -162,11 +162,15 @@ namespace TacticalWarfareAI.Tactics
         // ------------------------------------------------------------------ phase changes
         private static void BeginWithdrawal(Formation f, ref CycleState state, float now)
         {
-            Vec2 rally = ChooseRallyPoint(f);
+            Vec2 rally = CavalryRouting.ClearRoute(f, ChooseRallyPoint(f));
 
             WorldPosition wp = f.CachedMedianPosition;
+            WorldPosition here = wp;
             wp.SetVec2(rally);
             if (!wp.IsValid) return;
+
+            // Riding clear is pointless if the clear ground is across a ravine.
+            if (!CavalryRouting.IsReachable(f, here, wp)) return;
 
             f.SetMovementOrder(MovementOrder.MovementOrderMove(wp));
             f.SetFacingOrder(FacingOrder.FacingOrderLookAtEnemy);
@@ -266,12 +270,14 @@ namespace TacticalWarfareAI.Tactics
 
             Vec2 rally = self + away.Normalized() * TwaSettings.WithdrawDistance;
 
+            // FEATURE 15. This used to pull a third of the way towards our own infantry, which
+            // parked the squadron squarely BEHIND its own line — so the next charge had to ride
+            // straight back through it. Cavalry re-forms on the WING instead, which is where it
+            // was historically deployed and for exactly this reason.
             Formation friend = FindFriendlyInfantry(f);
             if (friend != null)
             {
-                // Pull a third of the way towards our own line without landing on top of it.
-                Vec2 toFriend = friend.CachedAveragePosition - rally;
-                rally += toFriend * 0.33f;
+                rally = CavalryRouting.WingOf(f, friend, rally);
             }
 
             return rally;

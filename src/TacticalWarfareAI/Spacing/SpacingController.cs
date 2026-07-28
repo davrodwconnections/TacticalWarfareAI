@@ -36,6 +36,14 @@ namespace TacticalWarfareAI.Spacing
 
         private readonly MBList<Agent> _scratch = new MBList<Agent>();
 
+        /// <summary>Read-only link to feature 14, so a settled duel can suppress the circling bias.</summary>
+        private readonly Combat.EngagementController _engagement;
+
+        public SpacingController(Combat.EngagementController engagement)
+        {
+            _engagement = engagement;
+        }
+
         /// <returns>true if an (expensive) stat refresh was issued for this agent.</returns>
         public bool Evaluate(Mission mission, Agent agent)
         {
@@ -69,16 +77,25 @@ namespace TacticalWarfareAI.Spacing
             float sideStep = 1f;
             float standoff = 1f;
 
+            // FEATURE 14 interaction. A man settled into a duel should face his opponent, not
+            // circle him. Side-stepping was added here as an anti-blob measure, but circling IS
+            // part of what makes a melee look like a whirlpool — so once the engagement
+            // controller has paired this man off, the swirl-inducing half of this feature stands
+            // down and only the standoff distance is kept.
+            bool duelling = _engagement != null && _engagement.IsInSettledDuel(agent.Index);
+
             if (blobbed)
             {
                 // Too many friends in arm's reach: stop pushing forward, work sideways instead.
-                sideStep *= 1.80f;
+                if (!duelling) sideStep *= 1.80f;
                 standoff *= 1.15f;
             }
 
-            if (surrounding)
+            if (surrounding && !duelling)
             {
                 // We outnumber him locally: spread around him rather than queueing up in front.
+                // Suppressed while duelling — feature 14's claim cap is the better answer to
+                // "several men on one", and the two would otherwise pull in opposite directions.
                 sideStep *= 1.60f;
                 standoff *= 0.95f;
             }

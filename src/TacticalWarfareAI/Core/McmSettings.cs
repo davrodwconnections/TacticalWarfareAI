@@ -937,10 +937,174 @@ namespace TacticalWarfareAI.Core
             set => TwaSettings.BraceGuardFactor = value;
         }
 
+        // ------------------------------------------------------------ 14. engagement pairing
+        [SettingPropertyBool("Enable Engagement Pairing", Order = 0, RequireRestart = false,
+            HintText = "Stops the melee becoming a ball. Each man claims one opponent and keeps him; an enemy takes at most a couple of attackers; men with nobody free hold their place in the line instead of shouldering in.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public bool EnableEngagementPairing
+        {
+            get => TwaSettings.EnableEngagementPairing;
+            set => TwaSettings.EnableEngagementPairing = value;
+        }
+
+        [SettingPropertyInteger("Max Attackers Per Enemy", 1, 6, "0", Order = 1, RequireRestart = false,
+            HintText = "How many men may be on one enemy. 2 gives the occasional two-on-one without letting a knot form. Raise it and the ball comes back. Default 2.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public int MaxClaimantsPerEnemy
+        {
+            get => TwaSettings.MaxClaimantsPerEnemy;
+            set => TwaSettings.MaxClaimantsPerEnemy = value;
+        }
+
+        [SettingPropertyFloatingInteger("Engagement Radius", 2f, 20f, "0", Order = 2, RequireRestart = false,
+            HintText = "Radius (m) a man searches for someone to fight. Default 6.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public float EngagementRadius
+        {
+            get => TwaSettings.EngagementRadius;
+            set => TwaSettings.EngagementRadius = value;
+        }
+
+        [SettingPropertyFloatingInteger("Engagement Contact Distance", 1f, 15f, "0", Order = 3, RequireRestart = false,
+            HintText = "An enemy this close (m) means the man is in a fight and the pairing applies. Default 4.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public float EngagementContactDistance
+        {
+            get => TwaSettings.EngagementContactDistance;
+            set => TwaSettings.EngagementContactDistance = value;
+        }
+
+        [SettingPropertyFloatingInteger("Duel Break Distance", 3f, 30f, "0", Order = 4, RequireRestart = false,
+            HintText = "Once this far (m) from his opponent the duel is over and he picks again. Low = men change partners often; high = they chase. Default 9.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public float DuelBreakDistance
+        {
+            get => TwaSettings.DuelBreakDistance;
+            set => TwaSettings.DuelBreakDistance = value;
+        }
+
+        [SettingPropertyFloatingInteger("Distance Weight", 0f, 50f, "0", Order = 5, RequireRestart = false,
+            HintText = "How strongly a man prefers the nearest opponent. Default 10.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public float EngagementDistanceWeight
+        {
+            get => TwaSettings.EngagementDistanceWeight;
+            set => TwaSettings.EngagementDistanceWeight = value;
+        }
+
+        [SettingPropertyFloatingInteger("Frontal Weight", 0f, 150f, "0", Order = 6, RequireRestart = false,
+            HintText = "How strongly he refuses to cross the field for a target and fights his own frontage instead. This is a large part of what kills the swirl. Default 45.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public float EngagementFrontalWeight
+        {
+            get => TwaSettings.EngagementFrontalWeight;
+            set => TwaSettings.EngagementFrontalWeight = value;
+        }
+
+        [SettingPropertyFloatingInteger("Unclaimed Bonus", 0f, 100f, "0", Order = 7, RequireRestart = false,
+            HintText = "Bonus for an enemy nobody is fighting yet. Spreads the melee into pairs rather than knots. Default 25.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public float UnclaimedBonus
+        {
+            get => TwaSettings.UnclaimedBonus;
+            set => TwaSettings.UnclaimedBonus = value;
+        }
+
+        [SettingPropertyBool("Hold The Line When Unmatched", Order = 8, RequireRestart = false,
+            HintText = "A man with no free opponent is pinned to his formation slot instead of shouldering into a full fight. This is the single behaviour that prevents the ball — turn it off and the rest is much weaker.")]
+        [SettingPropertyGroup("14. Engagement Pairing", GroupOrder = 14)]
+        public bool HoldLineWhenUnmatched
+        {
+            get => TwaSettings.HoldLineWhenUnmatched;
+            set => TwaSettings.HoldLineWhenUnmatched = value;
+        }
+
+        // ------------------------------------------------------------ 15. cavalry routing
+        [SettingPropertyBool("Enable Cavalry Routing", Order = 0, RequireRestart = false,
+            HintText = "Cavalry rides AROUND its own infantry instead of piling into the backs of it. Also re-forms on the wing rather than behind the friendly centre, which is where cavalry was historically deployed and for exactly this reason.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public bool EnableCavalryRouting
+        {
+            get => TwaSettings.EnableCavalryRouting;
+            set => TwaSettings.EnableCavalryRouting = value;
+        }
+
+        [SettingPropertyFloatingInteger("Lane Clearance", 0f, 30f, "0", Order = 1, RequireRestart = false,
+            HintText = "Margin (m) added to a friendly formation's own width before it counts as blocking the path. Higher = gives its own men a wider berth. Default 8.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public float CavalryLaneClearance
+        {
+            get => TwaSettings.CavalryLaneClearance;
+            set => TwaSettings.CavalryLaneClearance = value;
+        }
+
+        [SettingPropertyFloatingInteger("Detour Margin", 0f, 50f, "0", Order = 2, RequireRestart = false,
+            HintText = "Extra distance (m) the detour is pushed past the obstacle's edge. Default 12.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public float CavalryDetourMargin
+        {
+            get => TwaSettings.CavalryDetourMargin;
+            set => TwaSettings.CavalryDetourMargin = value;
+        }
+
+        [SettingPropertyBool("Check Destination Is Reachable", Order = 3, RequireRestart = false,
+            HintText = "Ask the navmesh whether the destination can actually be walked to. A detour computed in flat 2D can land on the far side of a ravine.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public bool EnableCavalryReachabilityCheck
+        {
+            get => TwaSettings.EnableCavalryReachabilityCheck;
+            set => TwaSettings.EnableCavalryReachabilityCheck = value;
+        }
+
+        [SettingPropertyFloatingInteger("Path Agent Radius", 0.5f, 5f, "0.0", Order = 4, RequireRestart = false,
+            HintText = "Agent radius (m) passed to the navmesh query. Default 1.5.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public float CavalryPathAgentRadius
+        {
+            get => TwaSettings.CavalryPathAgentRadius;
+            set => TwaSettings.CavalryPathAgentRadius = value;
+        }
+
+        [SettingPropertyFloatingInteger("Max Detour Ratio", 1.2f, 6f, "0.0", Order = 5, RequireRestart = false,
+            HintText = "Reject a destination whose real walking path is longer than this multiple of the straight line — it is behind an obstacle. Default 2.5.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public float CavalryMaxDetourRatio
+        {
+            get => TwaSettings.CavalryMaxDetourRatio;
+            set => TwaSettings.CavalryMaxDetourRatio = value;
+        }
+
+        [SettingPropertyBool("Stage Cavalry On The Wing", Order = 6, RequireRestart = false,
+            HintText = "Re-form on the flank of the friendly line rather than behind its centre. Prevention rather than cure: cavalry parked on the wing never has to cross its own army.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public bool EnableCavalryWingStaging
+        {
+            get => TwaSettings.EnableCavalryWingStaging;
+            set => TwaSettings.EnableCavalryWingStaging = value;
+        }
+
+        [SettingPropertyFloatingInteger("Wing Offset", 0f, 100f, "0", Order = 7, RequireRestart = false,
+            HintText = "How far beyond the friendly line's own edge (m) the wing station sits. Default 25.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public float CavalryWingOffset
+        {
+            get => TwaSettings.CavalryWingOffset;
+            set => TwaSettings.CavalryWingOffset = value;
+        }
+
+        [SettingPropertyFloatingInteger("Wing Setback", 0f, 100f, "0", Order = 8, RequireRestart = false,
+            HintText = "How far behind the friendly line (m) the wing station sits, so the squadron is covered while it re-forms. Default 20.")]
+        [SettingPropertyGroup("15. Cavalry Routing", GroupOrder = 15)]
+        public float CavalryWingSetback
+        {
+            get => TwaSettings.CavalryWingSetback;
+            set => TwaSettings.CavalryWingSetback = value;
+        }
+
         // ------------------------------------------------------------ performance
         [SettingPropertyFloatingInteger("Agent Pass Interval", 0.03f, 1f, "0.00", Order = 0, RequireRestart = false,
             HintText = "Seconds between agent passes (targeting + spacing + fatigue refreshes). Lower = snappier, costlier. Default 0.10.")]
-        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
+        [SettingPropertyGroup("16. Performance", GroupOrder = 16)]
         public float AgentPassInterval
         {
             get => TwaSettings.AgentPassInterval;
@@ -949,7 +1113,7 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyInteger("Agents Per Pass", 16, 256, "0", Order = 1, RequireRestart = false,
             HintText = "Agents examined per pass. Higher = costlier. Default 64.")]
-        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
+        [SettingPropertyGroup("16. Performance", GroupOrder = 16)]
         public int AgentsPerPass
         {
             get => TwaSettings.AgentsPerPass;
@@ -958,7 +1122,7 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyFloatingInteger("Formation Pass Interval", 0.25f, 3f, "0.00", Order = 2, RequireRestart = false,
             HintText = "Seconds between commander re-decisions. Default 0.75.")]
-        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
+        [SettingPropertyGroup("16. Performance", GroupOrder = 16)]
         public float FormationPassInterval
         {
             get => TwaSettings.FormationPassInterval;
@@ -967,7 +1131,7 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyInteger("Stat Refreshes Per Pass", 2, 64, "0", Order = 3, RequireRestart = false,
             HintText = "Budget of Agent.UpdateAgentProperties() calls per pass — the expensive one, shared by spacing and fatigue. Default 12.")]
-        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
+        [SettingPropertyGroup("16. Performance", GroupOrder = 16)]
         public int StatRefreshesPerPass
         {
             get => TwaSettings.StatRefreshesPerPass;
@@ -977,7 +1141,7 @@ namespace TacticalWarfareAI.Core
         // ------------------------------------------------------------ debug
         [SettingPropertyBool("Verbose Logging", Order = 0, RequireRestart = false,
             HintText = "Writes per-decision DEBUG lines to Documents\\Mount and Blade II Bannerlord\\Logs\\TacticalWarfareAI.log.")]
-        [SettingPropertyGroup("14. Debug", GroupOrder = 14)]
+        [SettingPropertyGroup("17. Debug", GroupOrder = 17)]
         public bool VerboseLogging
         {
             get => TwaSettings.VerboseLogging;

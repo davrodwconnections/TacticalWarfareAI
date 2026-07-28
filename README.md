@@ -11,13 +11,13 @@ who are afraid, who carry a sidearm for a reason, and who use the ground.
 
 ---
 
-## Status — v1.1.0, NO BUGS CHECKED
+## Status — v1.3.0, NO BUGS CHECKED
 
 This is a snapshot for safekeeping, not a tested release.
 
 * **Features 1–5 have been confirmed alive in a real battle** — the log's `pass stats`
   counters moved and no errors were raised. See *Test logs* at the bottom.
-* **Features 6–13 have never run in a battle.** They compile and they survived a code
+* **Features 6–15 have never run in a battle.** They compile and they survived a code
   review, and that is all that is known about them.
 * Every feature has its own switch in `ModuleData/tactical_warfare_ai.txt` (and in the
   in-game menu) plus its own counter in the log heartbeat, so a misbehaving one can be
@@ -42,6 +42,8 @@ This is a snapshot for safekeeping, not a tested release.
 | 11 | **Morale, and the moment a line breaks** — deaths nearby, a fallen captain and enemies on the flank drain morale; a living captain steadies. Battles end when a side runs, not when it dies | **no** | `Combat/MoraleController.cs` |
 | 12 | **Cavalry that does not stand and die** — charge, ride clear once the momentum is gone, re-form, charge again. A pursuit is never interrupted | **no** | `Tactics/CavalryCycleController.cs` |
 | 13 | **The spear against the horse** — against a rider the spear stays out at every distance and the man plants himself, which is what the engine needs before it will brace him | **no** | `Combat/MeleeIntentController.cs`, `Weapons/WeaponChoiceController.cs` |
+| 14 | **The melee stops being a ball** — each man claims one opponent and keeps him, an enemy takes at most a couple of attackers, and men with nobody free hold their place instead of shouldering in. Ten fights spread over the ground, not a scrum | **no** | `Combat/EngagementController.cs` |
+| 15 | **Cavalry goes around its own infantry** — the straight line to a destination is tested against friendly formations and slid past the nearer edge; squadrons re-form on the wing rather than behind the friendly centre | **no** | `Tactics/CavalryRouting.cs` |
 
 ---
 
@@ -71,12 +73,16 @@ orders for the beat — our orders land on top without suppressing the base deci
 the base body **and** every loaded override (16 on a plain install: `TacticCharge`,
 `TacticFullScaleAttack`, `TacticDefensiveLine`, the siege tactics, and so on).
 
-Features 1, 6, 7, 11 (its flank/captain half) and 12 all land here.
+Features 1, 6, 7, 11 (its flank/captain half), 12 and 15 all land here.
 
 Order matters inside the postfix: **feature 12 runs first**, because it decides whether a
 squadron is riding clear this beat, and feature 1's pincer then asks it (`OwnsMovement`) before
 issuing a movement order of its own. Two controllers aiming the same cavalry on the same beat
 is how you get squadrons that jitter in place.
+
+Feature 15 is not a controller of its own but a helper both cavalry controllers call before
+issuing any movement order, so no destination is ever sent without first being cleared of our
+own infantry.
 
 ### 3. No third patch: the casualty hook is an override, not a patch
 
@@ -135,6 +141,12 @@ The store is split into three **groups**, each with exactly one owning controlle
 originally exposed a single whole-struct `Set()`, and the moment a second controller started
 using it, every write silently reset the other controller's values to neutral.
 
+Feature 14 needs nothing from the store — it works through target selection and the detach
+flag, not through `AgentDrivenProperties`. Where it does interact with feature 4, it does so by
+being **asked**: `SpacingController` calls `IsInSettledDuel` and suppresses its side-stepping
+bias for a man already paired off, because circling your opponent is itself part of what makes
+a melee look like a whirlpool. A read across the boundary, never a write.
+
 ---
 
 ## Performance: the 1000+ unit contract
@@ -167,7 +179,7 @@ of the 1000+ agents. Not worth the frame time.
 
 ## Honest caveats
 
-* **Features 6–13 have never been in a battle.** Compiling and passing review is not evidence
+* **Features 6–15 have never been in a battle.** Compiling and passing review is not evidence
   that they do anything. Treat their described behaviour as intent, not as fact.
 * **Bracing a spear cannot be commanded, and feature 13 does not claim to.** `CanPerformBrace()`
   is read-only, the flag behind it is engine-private, `PreferBracerUnitsOnFront` is a private
@@ -186,6 +198,18 @@ of the 1000+ agents. Not worth the frame time.
   `SpentChargeSpeed` means the momentum is gone. A timer would pull a charge out while it was
   still cutting through. A pursuit — local enemy power far below ally power — is never
   interrupted, because riding down a broken enemy is what cavalry is for.
+* **Feature 14 takes two things from the engine and must give them back.**
+  `SetAutomaticTargetSelection(false)` means the engine stops picking a replacement when a
+  target dies, and `SetDetachableFromFormation(false)` means a man will not leave his slot. A
+  man left in the second state would never move again for the rest of the battle. Both are
+  restored along all five exit paths (new choice, opponent died, he died, the pass gave up,
+  mission ended). The `paired` counter is the check: if it climbs and never falls, something
+  is not being released.
+* **Feature 15's detour is emergent, not a planned route.** Orders are re-issued every
+  formation beat and re-cleared from wherever the squadron now stands, so the path bends around
+  an obstacle without anybody storing a route. That is deliberate — there is no waypoint state
+  to keep in sync or leak between battles — but it also means the mod never guarantees a clear
+  path, only that each individual order is better than a straight line through friendly ranks.
 * **"Feints" are emergent, not a hidden flag.** Bannerlord has no explicit feint action for bots.
   What reads as a feint is `AIHoldingReadyMaxDuration` (winding up and holding), the
   `AiDecideOnAttackContinue*` pair (aborting into a follow-up) and a near-zero
@@ -292,7 +316,7 @@ after the original.
 Two interchangeable ways, same values:
 
 * **`ModuleData\tactical_warfare_ai.txt`** — plain `key = value`, read at game start.
-* **In-game:** *Options → Mod Options → Tactical Warfare AI*, when MCM is installed. Fourteen
+* **In-game:** *Options → Mod Options → Tactical Warfare AI*, when MCM is installed. Seventeen
   groups, one per feature plus performance and debug, every setting with a tooltip.
 
 The menu properties are proxies straight onto the same variables the text file writes — there is
@@ -328,6 +352,8 @@ was last saved in the menu over it. Without MCM the text file is simply authorit
 | `moraleShocks`, `captainLosses`, `flanked`, `steadied` | 11 — morale |
 | `cavWithdrawals`, `cavRecharges` | 12 — cavalry cycle |
 | `spearsHeld`, `bracing` | 13 — spear vs horse |
+| `duels`, `heldInLine`, `pileOnBlocked`, `paired` | 14 — engagement pairing |
+| `cavDetours`, `cavUnreachable` | 15 — cavalry routing |
 
 6. If anything misbehaves, each patch **disarms itself after 10 consecutive exceptions** and logs
    the reason rather than spamming a broken game. Check the log first.

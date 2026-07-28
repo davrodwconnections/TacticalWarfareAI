@@ -37,7 +37,8 @@ namespace TacticalWarfareAI.Missions
         private const int MaxConsecutiveFailures = 10;
 
         private readonly TargetPriorityController _targeting = new TargetPriorityController();
-        private readonly SpacingController _spacing = new SpacingController();
+        private readonly EngagementController _engagement = new EngagementController();
+        private readonly SpacingController _spacing;
         private readonly WeaponChoiceController _weaponChoice = new WeaponChoiceController();
         private readonly MeleeIntentController _meleeIntent = new MeleeIntentController();
 
@@ -58,8 +59,16 @@ namespace TacticalWarfareAI.Missions
         private int _fatigueRefreshes;
         private int _weaponBiasChanges;
         private int _intentRefreshes;
+        private int _engagementChanges;
         private float _staminaSum;
         private int _staminaSamples;
+
+        public TacticalWarfareMissionLogic()
+        {
+            // Spacing needs to ask the engagement controller whether a man is already paired
+            // off, so it is handed the reference rather than reaching for a global.
+            _spacing = new SpacingController(_engagement);
+        }
 
         public override MissionBehaviorType BehaviorType
         {
@@ -96,6 +105,7 @@ namespace TacticalWarfareAI.Missions
             _fatigueRefreshes = 0;
             _weaponBiasChanges = 0;
             _intentRefreshes = 0;
+            _engagementChanges = 0;
             _staminaSum = 0f;
             _staminaSamples = 0;
 
@@ -106,8 +116,10 @@ namespace TacticalWarfareAI.Missions
             FireDisciplineController.Reset();
             MoraleController.Reset();
             CavalryCycleController.Reset();
+            CavalryRouting.Reset();
             _weaponChoice.Reset();
             _meleeIntent.Reset();
+            _engagement.Reset();
 
             TwaLog.Info("Mission logic active via " + source +
                         " (scene: " + (Mission != null ? Mission.SceneName : "?") + ").");
@@ -138,7 +150,8 @@ namespace TacticalWarfareAI.Missions
                 !TwaSettings.EnableWeaponChoice &&
                 !TwaSettings.EnableCombatHesitation &&
                 !TwaSettings.EnableOpponentReading &&
-                !TwaSettings.EnableAntiCavalrySpear) return;
+                !TwaSettings.EnableAntiCavalrySpear &&
+                !TwaSettings.EnableEngagementPairing) return;
 
             _passTimer += dt;
             _statsTimer += dt;
@@ -173,10 +186,20 @@ namespace TacticalWarfareAI.Missions
 
                 int withdrawals, recharges;
                 CavalryCycleController.TakeCounters(out withdrawals, out recharges);
-                string cavalry = " cavWithdrawals=" + withdrawals + " cavRecharges=" + recharges;
+                int detours, unreachable;
+                CavalryRouting.TakeCounters(out detours, out unreachable);
+                string cavalry = " cavWithdrawals=" + withdrawals + " cavRecharges=" + recharges +
+                                 " cavDetours=" + detours + " cavUnreachable=" + unreachable;
 
                 int switches, spearsHeld;
                 _weaponChoice.TakeCounters(out switches, out spearsHeld);
+
+                int duels, heldInLine, pileOnBlocked;
+                _engagement.TakeCounters(out duels, out heldInLine, out pileOnBlocked);
+                string engagement = " duels=" + duels +
+                                    " heldInLine=" + heldInLine +
+                                    " pileOnBlocked=" + pileOnBlocked +
+                                    " paired=" + _engagement.ManagedCount;
                 TwaLog.Info("pass stats: agents=" + mission.Agents.Count +
                             " examined=" + _agentsSeen +
                             " targetOverrides=" + _targetOverrides +
@@ -190,7 +213,7 @@ namespace TacticalWarfareAI.Missions
                             " weaponBias=" + _weaponBiasChanges +
                             " weaponSwitches=" + switches +
                             " spearsHeld=" + spearsHeld +
-                            intent + morale + cavalry);
+                            intent + morale + cavalry + engagement);
                 _agentsSeen = 0;
                 _targetOverrides = 0;
                 _spacingRefreshes = 0;
@@ -198,6 +221,7 @@ namespace TacticalWarfareAI.Missions
                 _fatigueRefreshes = 0;
                 _weaponBiasChanges = 0;
                 _intentRefreshes = 0;
+                _engagementChanges = 0;
                 _staminaSum = 0f;
                 _staminaSamples = 0;
             }
@@ -216,7 +240,11 @@ namespace TacticalWarfareAI.Missions
                 if (_failures >= MaxConsecutiveFailures)
                 {
                     _disabled = true;
+                    // Both controllers hold engine state (automatic target selection, and the
+                    // detach flag). Giving up without handing it back would leave men locked
+                    // onto dead targets and pinned to their slots for the rest of the battle.
                     _targeting.ReleaseAll();
+                    _engagement.ReleaseAll();
                     TwaLog.Error("Disabling the agent pass for the rest of this mission.");
                 }
             }
@@ -227,6 +255,11 @@ namespace TacticalWarfareAI.Missions
             // Always sweep first: this is what stops a hand-steered agent from standing around
             // after its target died. Cost is O(managed agents), which is capped.
             if (TwaSettings.EnableTargetPrioritization) _targeting.SweepManaged();
+
+            // Same reason as the targeting sweep: with automatic target selection off, a man
+            // whose opponent just died must be handed back within one pass, not whenever the
+            // round-robin cursor next reaches him.
+            if (TwaSettings.EnableEngagementPairing) _engagement.SweepManaged();
 
             var agents = mission.Agents;
             int count = agents.Count;
@@ -261,6 +294,14 @@ namespace TacticalWarfareAI.Missions
                 if (TwaSettings.EnableTargetPrioritization)
                 {
                     if (_targeting.Evaluate(mission, agent)) _targetOverrides++;
+                }
+
+                // FEATURE 14 pairs foot melee off. It costs no stat refresh — it works through
+                // target selection and the detach flag, not through AgentDrivenProperties — so
+                // it deliberately sits outside the statBudget.
+                if (TwaSettings.EnableEngagementPairing)
+                {
+                    if (_engagement.Evaluate(mission, agent)) _engagementChanges++;
                 }
 
                 if (TwaSettings.EnableSpacingControl && statBudget > 0)
@@ -390,6 +431,7 @@ namespace TacticalWarfareAI.Missions
             base.OnAgentDeleted(affectedAgent);
             if (affectedAgent == null) return;
             _targeting.OnAgentRemoved(affectedAgent);
+            _engagement.OnAgentRemoved(affectedAgent);
             AgentTuningStore.Clear(affectedAgent.Index);
             FatigueStore.Clear(affectedAgent.Index);
         }
@@ -419,6 +461,7 @@ namespace TacticalWarfareAI.Missions
             }
 
             _targeting.OnAgentRemoved(affectedAgent);
+            _engagement.OnAgentRemoved(affectedAgent);
             AgentTuningStore.Clear(affectedAgent.Index);
             FatigueStore.Clear(affectedAgent.Index);
         }
@@ -443,6 +486,7 @@ namespace TacticalWarfareAI.Missions
             try
             {
                 _targeting.ReleaseAll();
+                _engagement.ReleaseAll();
             }
             catch (Exception e)
             {
@@ -456,6 +500,7 @@ namespace TacticalWarfareAI.Missions
             FireDisciplineController.Reset();
             MoraleController.Reset();
             CavalryCycleController.Reset();
+            CavalryRouting.Reset();
             _started = false; // allow a clean re-init if this instance is ever reused
             TwaLog.Info("Mission logic detached.");
         }

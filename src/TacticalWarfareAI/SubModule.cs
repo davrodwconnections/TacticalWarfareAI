@@ -24,7 +24,7 @@ namespace TacticalWarfareAI
             base.OnSubModuleLoad();
 
             TwaLog.Initialize();
-            TwaLog.Info("Tactical Warfare AI v1.1.0 loading.");
+            TwaLog.Info("Tactical Warfare AI v1.3.0 loading.");
             TwaSettings.Load(ResolveModuleDataDirectory());
 
             if (TwaSettings.EnableCombatFatigue && !TwaSettings.EnableMeleeSkillScaling)
