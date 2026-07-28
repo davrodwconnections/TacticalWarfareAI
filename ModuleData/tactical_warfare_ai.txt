@@ -3,6 +3,13 @@
 # Format: key = value    (lines starting with # or ; are ignored)
 # Unknown keys are ignored and noted in the log.
 # Log file: Documents\Mount and Blade II Bannerlord\Logs\TacticalWarfareAI.log
+#
+# ConfigSchema is read by Instalar-en-el-juego.ps1, NOT by the mod. Bump it whenever a
+# setting's UNITS or MEANING change, so the installer replaces an outdated file instead of
+# preserving it. This exists because it already went wrong once: ReferenceWeaponReach moved
+# from centimetres (110) to metres (1.10), the installer helpfully kept the old file, and a
+# freshly fixed bug came straight back on the next launch.
+ConfigSchema = 2
 
 # ---------------------------------------------------------------- master switches
 EnableFormationIntelligence = true
@@ -64,9 +71,16 @@ MinSkillFactor     = 0.10
 MeleeSkillStrength = 1.0
 
 # ---------------------------------------------------------------- feature 4: spacing
-# ReferenceWeaponReach is the weapon length (cm) that maps to "normal" spacing.
-# Longer weapons hold further out, shorter ones close in, clamped to Min/MaxSpacingFactor.
-ReferenceWeaponReach = 110
+# ReferenceWeaponReach is the weapon length in METRES that maps to "normal" spacing.
+# 1.10 is an arming sword. Longer weapons hold further out, shorter ones close in,
+# clamped to Min/MaxSpacingFactor.
+#
+# METRES, not centimetres. The engine's GetRealWeaponLength() already divides the item
+# XML's centimetre value by 100, and this setting used to be 110 as though it did not —
+# which made every weapon in the game score 0.01 and clamp to MinSpacingFactor, telling
+# every soldier to close to the tightest allowed distance. If you edit this, keep it in
+# the same units as a real weapon: 0.4 dagger, 1.1 sword, 2.5 spear, 4.5 pike.
+ReferenceWeaponReach = 1.10
 MinSpacingFactor     = 0.70
 MaxSpacingFactor     = 2.30
 BlobRadius           = 1.7
@@ -125,6 +139,7 @@ FocusFireBonus          = 45
 FocusSwitchHysteresis   = 35
 EnableFriendlyLaneCheck = true
 FriendlyLaneHalfWidth   = 6
+FriendlyLaneFlatRange   = 14
 ShootOverHeightMargin   = 2.5
 
 # ------------------------------------------------------- feature 8: weapon choice
@@ -145,6 +160,7 @@ CrowdedSidearmFavor      = 2.20
 BracedPolearmFavor       = 1.60
 TwoHandedCrushDistance   = 2.2
 WeaponChoiceScanRadius   = 12
+AntiCavalryWatchRadius   = 20
 AssertiveWeaponSwitch    = false
 WeaponSwitchCooldown     = 6
 
@@ -161,6 +177,7 @@ WeaponSwitchCooldown     = 6
 # line is committed at any moment and fights normally, and the selection rotates every
 # 4 seconds. Steady troops exceed the fraction; levies fall short of it.
 CommittedContactDistance = 2.6
+CommittedReachMargin     = 0.6
 MaxHesitationFactor      = 3.20
 MinAggressionFactor      = 0.35
 SurgeShare               = 0.30
@@ -174,6 +191,7 @@ SurgeShare               = 0.30
 VersusSpearGuard          = 1.35
 VersusSpearCounter        = 1.50
 VersusShieldAggression    = 0.55
+VersusShieldSideStep      = 1.70
 VersusTwoHanderAggression = 1.25
 VersusTwoHanderCounter    = 1.40
 

@@ -144,21 +144,61 @@ namespace TacticalWarfareAI.Missions
             // holding the previous battle's state. It is idempotent (_started guard).
             ResetState("OnMissionTick");
 
-            if (!TwaSettings.EnableTargetPrioritization &&
-                !TwaSettings.EnableSpacingControl &&
-                !TwaSettings.EnableCombatFatigue &&
-                !TwaSettings.EnableWeaponChoice &&
-                !TwaSettings.EnableCombatHesitation &&
-                !TwaSettings.EnableOpponentReading &&
-                !TwaSettings.EnableAntiCavalrySpear &&
-                !TwaSettings.EnableEngagementPairing) return;
-
-            _passTimer += dt;
             _statsTimer += dt;
 
-            // Heartbeat so a test run can prove the agent pass really executed. Without this the
-            // targeting and spacing features are silent and indistinguishable from dead code.
-            if (_statsTimer >= StatsIntervalSeconds)
+            // The heartbeat is deliberately OUTSIDE the agent-pass gate. It reports on the
+            // formation-beat features too (fire discipline, morale, the cavalry cycle), and the
+            // README tells you to read those counters to prove a feature ran at all — so with
+            // only formation features enabled it printed nothing and the instructions were a
+            // dead end. Collecting the counters is a few field reads; it is not worth gating.
+            if (_statsTimer >= StatsIntervalSeconds) EmitHeartbeat(mission);
+
+            if (!TwaSettings.AnyAgentPassFeature) return;
+
+            _passTimer += dt;
+
+            if (_passTimer < TwaSettings.AgentPassInterval) return;
+            _passTimer = 0f;
+
+            try
+            {
+                RunPass(mission);
+            }
+            catch (Exception e)
+            {
+                _failures++;
+                TwaLog.Error("Agent pass failed (" + _failures + "/" + MaxConsecutiveFailures + ")", e);
+                if (_failures >= MaxConsecutiveFailures)
+                {
+                    _disabled = true;
+                    // Both controllers hold engine state (automatic target selection, and the
+                    // detach flag). Giving up without handing it back would leave men locked
+                    // onto dead targets and pinned to their slots for the rest of the battle.
+                    _targeting.ReleaseAll();
+                    _engagement.ReleaseAll();
+
+                    // The tuning store is the third thing we would be abandoning: its biases are
+                    // read by the stat postfix, which keeps running after this pass has stopped.
+                    // Leaving them set would freeze every man on whatever spacing, weapon and
+                    // disposition bias he happened to hold at the moment we gave up.
+                    AgentTuningStore.Reset();
+
+                    TwaLog.Error("Disabling the agent pass for the rest of this mission.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// The diagnostic heartbeat: proof, in the log, of which features actually did work.
+        ///
+        /// It reports on the formation-beat features (fire discipline, morale, the cavalry
+        /// cycle) as well as the agent-pass ones, which is why the caller invokes it BEFORE the
+        /// agent-pass gate. It used to sit inside that gate, so a configuration with only
+        /// formation features enabled printed nothing at all — and the README tells you to read
+        /// these counters to tell a working feature from dead code.
+        /// </summary>
+        private void EmitHeartbeat(Mission mission)
+        {
             {
                 _statsTimer = 0f;
                 string avgStamina = _staminaSamples > 0
@@ -225,29 +265,6 @@ namespace TacticalWarfareAI.Missions
                 _staminaSum = 0f;
                 _staminaSamples = 0;
             }
-
-            if (_passTimer < TwaSettings.AgentPassInterval) return;
-            _passTimer = 0f;
-
-            try
-            {
-                RunPass(mission);
-            }
-            catch (Exception e)
-            {
-                _failures++;
-                TwaLog.Error("Agent pass failed (" + _failures + "/" + MaxConsecutiveFailures + ")", e);
-                if (_failures >= MaxConsecutiveFailures)
-                {
-                    _disabled = true;
-                    // Both controllers hold engine state (automatic target selection, and the
-                    // detach flag). Giving up without handing it back would leave men locked
-                    // onto dead targets and pinned to their slots for the rest of the battle.
-                    _targeting.ReleaseAll();
-                    _engagement.ReleaseAll();
-                    TwaLog.Error("Disabling the agent pass for the rest of this mission.");
-                }
-            }
         }
 
         private void RunPass(Mission mission)
@@ -275,7 +292,17 @@ namespace TacticalWarfareAI.Missions
             if (budget > count) budget = count;
             int statBudget = TwaSettings.StatRefreshesPerPass;
 
-            for (int visited = 0; visited < budget; visited++)
+            // AgentsPerPass is meant to be "men actually examined", but the loop below used to
+            // spend a slot on every agent the cursor landed on — including horses, which are
+            // roughly a third of the agent list in a cavalry battle, plus the player and any
+            // dead slot. A mounted army therefore got a third less AI than a foot army from the
+            // same budget. Ineligible agents are now skipped without costing a slot, bounded by
+            // a hard scan cap so a list of nothing but horses still cannot spin.
+            int scanned = 0;
+            int maxScan = budget * 4;
+            if (maxScan > count) maxScan = count;
+
+            for (int visited = 0; visited < budget && scanned < maxScan; )
             {
                 // The list can shrink underneath us (an agent dying mid-pass), so re-check the
                 // live count rather than trusting the snapshot taken above.
@@ -288,7 +315,10 @@ namespace TacticalWarfareAI.Missions
                 _agentCursor++;
                 if (_agentCursor >= live) _agentCursor = 0;
 
-                if (!IsEligible(agent)) continue;
+                scanned++;
+                if (!IsEligible(agent)) continue;   // costs a scan, not a slot of the real budget
+
+                visited++;
                 _agentsSeen++;
 
                 if (TwaSettings.EnableTargetPrioritization)
@@ -313,9 +343,12 @@ namespace TacticalWarfareAI.Missions
                     }
                 }
 
-                // FEATURE 8: changing the weapon bias only reaches the engine when the stat
-                // model re-runs, so it draws on the same refresh budget as spacing and fatigue.
-                if (TwaSettings.EnableWeaponChoice && statBudget > 0)
+                // FEATURES 8 + 13: changing the weapon bias only reaches the engine when the
+                // stat model re-runs, so it draws on the same refresh budget as spacing and
+                // fatigue. Feature 13 (keep the spear against a horse) lives inside the same
+                // controller, so it has to be able to bring it in on its own — it has its own
+                // switch and used to be dead unless feature 8 happened to be on as well.
+                if ((TwaSettings.EnableWeaponChoice || TwaSettings.EnableAntiCavalrySpear) && statBudget > 0)
                 {
                     if (_weaponChoice.Evaluate(mission, agent))
                     {

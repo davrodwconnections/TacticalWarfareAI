@@ -42,6 +42,16 @@ namespace TacticalWarfareAI.Core
         /// <summary>Multiplier on chamber/riposte chances. &gt;1 = looks for the counter.</summary>
         public float CounterBias;
 
+        /// <summary>
+        /// FEATURE 10 only: multiplier on AiMoveEnemySideTimeValue for working around a shield.
+        /// Deliberately separate from the spacing group's SideStepBias, which features 4 and 14
+        /// suppress once a man settles into a duel so the melee stops swirling. This one is
+        /// aimed at one particular shield rather than at crowding, so it has to survive that
+        /// suppression — without it, dropping the aggression against a shielded man was just
+        /// passivity with no way through.
+        /// </summary>
+        public float IntentSideStepBias;
+
         /// <summary>True when any group has a non-default intent for this agent.</summary>
         public bool Assigned;
 
@@ -58,6 +68,7 @@ namespace TacticalWarfareAI.Core
                 t.AggressionBias = 1f;
                 t.GuardBias = 1f;
                 t.CounterBias = 1f;
+                t.IntentSideStepBias = 1f;
                 t.Assigned = false;
                 return t;
             }
@@ -98,6 +109,7 @@ namespace TacticalWarfareAI.Core
         private static float[] _aggression = NewFilled(InitialCapacity, 1f);
         private static float[] _guard = NewFilled(InitialCapacity, 1f);
         private static float[] _counter = NewFilled(InitialCapacity, 1f);
+        private static float[] _intentSideStep = NewFilled(InitialCapacity, 1f);
 
         private static bool[] _spacingSet = new bool[InitialCapacity];
         private static bool[] _weaponSet = new bool[InitialCapacity];
@@ -130,6 +142,7 @@ namespace TacticalWarfareAI.Core
                 t.AggressionBias = _aggression[agentIndex];
                 t.GuardBias = _guard[agentIndex];
                 t.CounterBias = _counter[agentIndex];
+                t.IntentSideStepBias = _intentSideStep[agentIndex];
                 t.Assigned = true;
             }
 
@@ -213,17 +226,18 @@ namespace TacticalWarfareAI.Core
         }
 
         public static bool IntentMatches(int agentIndex, float hesitation, float aggression,
-                                         float guard, float counter)
+                                         float guard, float counter, float sideStep)
         {
             if (!IsIntentSet(agentIndex)) return false;
             return Math.Abs(_hesitation[agentIndex] - hesitation) < 0.02f
                 && Math.Abs(_aggression[agentIndex] - aggression) < 0.02f
                 && Math.Abs(_guard[agentIndex] - guard) < 0.02f
-                && Math.Abs(_counter[agentIndex] - counter) < 0.02f;
+                && Math.Abs(_counter[agentIndex] - counter) < 0.02f
+                && Math.Abs(_intentSideStep[agentIndex] - sideStep) < 0.02f;
         }
 
         public static void SetIntent(int agentIndex, float hesitation, float aggression,
-                                     float guard, float counter)
+                                     float guard, float counter, float sideStep)
         {
             if (agentIndex < 0) return;
             EnsureCapacity(agentIndex);
@@ -232,6 +246,7 @@ namespace TacticalWarfareAI.Core
             _aggression[agentIndex] = aggression;
             _guard[agentIndex] = guard;
             _counter[agentIndex] = counter;
+            _intentSideStep[agentIndex] = sideStep;
             _intentSet[agentIndex] = true;
         }
 
@@ -245,6 +260,7 @@ namespace TacticalWarfareAI.Core
             _aggression[agentIndex] = 1f;
             _guard[agentIndex] = 1f;
             _counter[agentIndex] = 1f;
+            _intentSideStep[agentIndex] = 1f;
         }
 
         // ------------------------------------------------------------------ lifecycle
@@ -270,6 +286,7 @@ namespace TacticalWarfareAI.Core
             Fill(_aggression, 1f);
             Fill(_guard, 1f);
             Fill(_counter, 1f);
+            Fill(_intentSideStep, 1f);
         }
 
         private static void EnsureCapacity(int index)
@@ -287,6 +304,7 @@ namespace TacticalWarfareAI.Core
             var aggression = NewFilled(newSize, 1f);
             var guard = NewFilled(newSize, 1f);
             var counter = NewFilled(newSize, 1f);
+            var intentSideStep = NewFilled(newSize, 1f);
 
             var spacingFlags = new bool[newSize];
             var weaponFlags = new bool[newSize];
@@ -300,6 +318,7 @@ namespace TacticalWarfareAI.Core
             Array.Copy(_aggression, aggression, _aggression.Length);
             Array.Copy(_guard, guard, _guard.Length);
             Array.Copy(_counter, counter, _counter.Length);
+            Array.Copy(_intentSideStep, intentSideStep, _intentSideStep.Length);
 
             Array.Copy(_spacingSet, spacingFlags, _spacingSet.Length);
             Array.Copy(_weaponSet, weaponFlags, _weaponSet.Length);
@@ -313,6 +332,7 @@ namespace TacticalWarfareAI.Core
             _aggression = aggression;
             _guard = guard;
             _counter = counter;
+            _intentSideStep = intentSideStep;
 
             _spacingSet = spacingFlags;
             _weaponSet = weaponFlags;

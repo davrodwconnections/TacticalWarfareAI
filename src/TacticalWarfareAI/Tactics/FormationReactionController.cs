@@ -79,7 +79,8 @@ namespace TacticalWarfareAI.Tactics
 
                 if (q.IsCavalryFormation && !q.IsRangedCavalryFormation)
                 {
-                    if (fieldBattle) UpdateCavalryManoeuvre(f, q);
+                    // Cavalry manoeuvre is purely feature 1.
+                    if (fieldBattle && TwaSettings.EnableFormationIntelligence) UpdateCavalryManoeuvre(f, q);
                 }
                 else if (q.IsInfantryFormation || q.IsMeleeFormation)
                 {
@@ -106,6 +107,13 @@ namespace TacticalWarfareAI.Tactics
                     f.SetPositioning(null, null, desiredSpacing);
                 }
             }
+
+            // Everything from here down is FEATURE 1. The unit-spacing widening above belongs to
+            // FEATURE 4 and used to be unreachable whenever feature 1 was off, because this
+            // whole controller was gated on feature 1 alone — a feature silently depending on
+            // an unrelated one, which is the same defect the three routing properties in
+            // TwaSettings exist to prevent.
+            if (!TwaSettings.EnableFormationIntelligence) return;
 
             // Once the lines have met, arrangement changes just make men run in circles
             // instead of fighting. Leave the melee to the native charge behaviour.

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TacticalWarfareAI.Core;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
@@ -47,7 +48,16 @@ namespace TacticalWarfareAI.Combat
         private static int _flanked;
         private static int _steadied;
 
-        private static float _nextFormationPass;
+        /// <summary>
+        /// Next allowed beat PER TEAM. This was a single shared timestamp, which meant the two
+        /// armies raced for one throttle slot: whichever team's tactic ticked first each
+        /// interval consumed it and pushed the timestamp forward, so the other team was starved
+        /// and only got a beat when the ordering happened to flip. One side's morale was being
+        /// modelled and the other's mostly was not — invisible in the counters, because they
+        /// are summed across both teams. Every other throttled controller in this mod is keyed
+        /// by team index for exactly this reason; this one was the odd one out.
+        /// </summary>
+        private static readonly Dictionary<int, float> NextPassByTeam = new Dictionary<int, float>();
 
         public static void Reset()
         {
@@ -55,7 +65,7 @@ namespace TacticalWarfareAI.Combat
             _captainLosses = 0;
             _flanked = 0;
             _steadied = 0;
-            _nextFormationPass = 0f;
+            NextPassByTeam.Clear();
             _scratch.Clear();
         }
 
@@ -129,9 +139,16 @@ namespace TacticalWarfareAI.Combat
         {
             if (mission == null || team == null || !team.IsValid) return;
 
+            // Every other formation-beat controller checks this and this one did not, so it was
+            // draining morale in arena fights, tournaments and hideout scenes — none of which
+            // have flanks or a captain in the sense this feature means.
+            if (mission.IsMissionEnding || mission.MissionEnded) return;
+            if (mission.CombatType != Mission.MissionCombatType.Combat) return;
+
             float now = mission.CurrentTime;
-            if (now < _nextFormationPass) return;
-            _nextFormationPass = now + TwaSettings.FormationPassInterval;
+            float next;
+            if (NextPassByTeam.TryGetValue(team.TeamIndex, out next) && now < next) return;
+            NextPassByTeam[team.TeamIndex] = now + TwaSettings.FormationPassInterval;
 
             MBList<Formation> own = team.FormationsIncludingEmpty;
             for (int i = 0; i < own.Count; i++)
@@ -238,10 +255,21 @@ namespace TacticalWarfareAI.Combat
         {
             if (f == null) return;
 
-            f.ApplyActionOnEachUnit(delegate (Agent a)
-            {
-                if (IsEligible(a)) AddMorale(a, delta);
-            }, null);
+            // The delegate is allocated once and the amount passed through a static, rather than
+            // captured. A lambda closing over `delta` allocates a display-class object on every
+            // call, and this fires on every casualty in the battle. Main thread only.
+            _pendingDelta = delta;
+            f.ApplyActionOnEachUnit(ApplyPendingDelta, null);
+        }
+
+        /// <summary>Amount for the reusable per-unit delegate. Set immediately before the call.</summary>
+        private static float _pendingDelta;
+
+        private static readonly System.Action<Agent> ApplyPendingDelta = ApplyPendingDeltaTo;
+
+        private static void ApplyPendingDeltaTo(Agent a)
+        {
+            if (IsEligible(a)) AddMorale(a, _pendingDelta);
         }
 
         /// <summary>

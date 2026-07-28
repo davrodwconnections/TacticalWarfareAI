@@ -84,9 +84,20 @@ namespace TacticalWarfareAI.Core
         }
 
         /// <summary>
-        /// Applies <paramref name="postfix"/> to every implementation found. Each patch is
-        /// wrapped individually: one incompatible subclass (usually from another mod) must
-        /// never prevent the rest from being patched.
+        /// Applies the given patches to every implementation found. Each patch is wrapped
+        /// individually: one incompatible subclass (usually from another mod) must never
+        /// prevent the rest from being patched.
+        ///
+        /// THE FINALIZER IS NOT OPTIONAL for our patches, even though Harmony treats it as
+        /// such. Both of our re-entry counters are incremented in a prefix and decremented in
+        /// the postfix — but Harmony SKIPS the postfix when the original method throws, so a
+        /// single exception anywhere in the patched method (including one raised by a
+        /// completely different mod's override) leaked the counter by one, permanently. The
+        /// counter then sat at 1, every later call saw "I am a nested call" and returned
+        /// without doing anything, and the feature was dead for the rest of the session. The
+        /// guard that was supposed to catch this only fired above a depth of 8, which a
+        /// stuck-at-one counter never reaches. A finalizer runs whether or not the original
+        /// threw, so the decrement belongs there and nowhere else.
         /// </summary>
         /// <returns>Number of methods successfully patched.</returns>
         public static int PatchAllImplementations(
@@ -95,7 +106,8 @@ namespace TacticalWarfareAI.Core
             string methodName,
             Type[] parameters,
             HarmonyMethod prefix,
-            HarmonyMethod postfix)
+            HarmonyMethod postfix,
+            HarmonyMethod finalizer = null)
         {
             List<MethodInfo> targets = AllImplementationsOf(baseType, methodName, parameters);
             int patched = 0;
@@ -104,7 +116,7 @@ namespace TacticalWarfareAI.Core
             {
                 try
                 {
-                    harmony.Patch(target, prefix, postfix);
+                    harmony.Patch(target, prefix, postfix, null, finalizer);
                     patched++;
                     TwaLog.Debug("Patched " + target.DeclaringType?.FullName + "." + target.Name);
                 }

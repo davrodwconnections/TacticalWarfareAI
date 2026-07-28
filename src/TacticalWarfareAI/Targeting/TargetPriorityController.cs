@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using TacticalWarfareAI.Core;
+using TacticalWarfareAI.Tactics;
 using TaleWorlds.Library;
 using TaleWorlds.MountAndBlade;
 
@@ -92,9 +93,19 @@ namespace TacticalWarfareAI.Targeting
             bool mountedMelee = agent.HasMount && !IsWieldingRanged(agent);
             bool ranged = IsWieldingRanged(agent);
 
-            // Foot infantry are handled by the spacing controller, not here: forcing a target
-            // on a man already in a shield wall just makes him leave the line.
+            // Foot melee belongs to the engagement controller (feature 14), not here: forcing a
+            // target on a man already in a shield wall just makes him leave the line.
             if (!mountedMelee && !ranged)
+            {
+                Release(agent);
+                return false;
+            }
+
+            // A squadron riding clear to re-form (feature 12) must not have its riders handed
+            // individual targets to chase: the man turns back towards the enemy while his
+            // formation is ordered away, and the withdrawal dissolves into the very grinding
+            // melee the cycle exists to escape. Feature 1's pincer already defers the same way.
+            if (mountedMelee && CavalryCycleController.OwnsMovement(agent.Formation))
             {
                 Release(agent);
                 return false;

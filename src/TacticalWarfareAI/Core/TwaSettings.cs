@@ -34,6 +34,64 @@ namespace TacticalWarfareAI.Core
         public static bool EnableCavalryRouting        = true;   // feature 15
         public static bool VerboseLogging              = false;
 
+        // ------------------------------------------------------------- feature routing
+        //
+        // These three properties exist because the alternative — a hand-written list of flags
+        // at each place that has to decide whether to do any work — produced the same defect
+        // twice: a feature was added, one of the lists was not updated, and that feature was
+        // silently dead whenever it was the only one enabled. Nothing logged, nothing crashed,
+        // the counter simply stayed at zero.
+        //
+        // ADDING A FEATURE: put its flag in exactly one of the three lists below (or two, if
+        // it genuinely runs in both places) and every gate in the codebase follows. No gate
+        // anywhere else may test individual flags to decide whether to run at all.
+
+        /// <summary>
+        /// Any feature at all. Gates registering the mission logic, which is what resets every
+        /// controller between battles — so this must stay a superset of the other two, or a
+        /// controller's statics would carry the previous battle's clock into the next one.
+        /// </summary>
+        public static bool AnyFeatureEnabled
+        {
+            get { return AnyAgentPassFeature || AnyTacticBeatFeature || EnableMeleeSkillScaling; }
+        }
+
+        /// <summary>
+        /// Features driven from the per-agent pass in the mission logic. Feature 2 is absent on
+        /// purpose: it lives entirely in the stat postfix and needs no pass.
+        /// </summary>
+        public static bool AnyAgentPassFeature
+        {
+            get
+            {
+                return EnableTargetPrioritization   // 3
+                    || EnableSpacingControl         // 4
+                    || EnableCombatFatigue          // 5
+                    || EnableWeaponChoice           // 8
+                    || EnableCombatHesitation       // 9
+                    || EnableOpponentReading        // 10
+                    || EnableAntiCavalrySpear       // 13
+                    || EnableEngagementPairing;     // 14
+            }
+        }
+
+        /// <summary>
+        /// Features driven from the tactic postfix, i.e. the commander's own beat. Feature 15
+        /// is absent because it is a helper called by 1 and 12; on its own it does nothing.
+        /// </summary>
+        public static bool AnyTacticBeatFeature
+        {
+            get
+            {
+                return EnableFormationIntelligence  // 1
+                    || EnableSpacingControl         // 4 — its formation half runs on this beat
+                    || EnablePositioning            // 6
+                    || EnableFireDiscipline         // 7
+                    || EnableMoraleShock            // 11
+                    || EnableCavalryCycle;          // 12
+            }
+        }
+
         // ------------------------------------------------------- performance budgets
         /// <summary>Seconds between agent-level passes (targeting + spacing).</summary>
         public static float AgentPassInterval = 0.10f;
@@ -104,7 +162,13 @@ namespace TacticalWarfareAI.Core
 
         // ------------------------------------------------------- feature 4: spacing
         /// <summary>Reference weapon reach (cm) that maps to a spacing factor of 1.0.</summary>
-        public static float ReferenceWeaponReach = 110f;
+        /// <summary>
+        /// Reference weapon reach in METRES that maps to a spacing factor of 1.0. 1.10 m is an
+        /// arming sword. Metres, not centimetres: the engine's GetRealWeaponLength() returns
+        /// metres, and this was 110 for a long time — which silently clamped every weapon in
+        /// the game to the minimum spacing.
+        /// </summary>
+        public static float ReferenceWeaponReach = 1.10f;
 
         public static float MinSpacingFactor = 0.70f;
         public static float MaxSpacingFactor = 2.30f;
@@ -196,6 +260,14 @@ namespace TacticalWarfareAI.Core
         /// <summary>Half-width (m) of the firing corridor, on top of the ally formation's own width.</summary>
         public static float FriendlyLaneHalfWidth = 6f;
 
+        /// <summary>
+        /// Allies further ahead than this (m) are shot OVER rather than blocking the shot: a
+        /// volley arcs, so only the men on the flat part of the trajectory are in danger.
+        /// Must stay comfortably below <see cref="ShelterDepth"/> (22 m), or archers that took
+        /// shelter behind their own infantry would hold fire for the rest of the battle.
+        /// </summary>
+        public static float FriendlyLaneFlatRange = 14f;
+
         /// <summary>Height advantage (m) that lets archers shoot over their own line instead of holding.</summary>
         public static float ShootOverHeightMargin = 2.5f;
 
@@ -219,6 +291,13 @@ namespace TacticalWarfareAI.Core
         public static float WeaponChoiceScanRadius = 12f;
 
         /// <summary>
+        /// Radius (m) a spearman watches for mounted enemies, independently of who he is
+        /// currently fighting. Wider than the normal scan because a horse crosses that ground
+        /// in about a second and the decision has to be made before it arrives.
+        /// </summary>
+        public static float AntiCavalryWatchRadius = 20f;
+
+        /// <summary>
         /// Force the wield through Agent.TryToWieldWeaponInSlot instead of only biasing the
         /// engine's preference. Guarantees the switch happens; can look abrupt. OFF by default.
         /// </summary>
@@ -230,6 +309,13 @@ namespace TacticalWarfareAI.Core
         // ---------------------------------------- feature 9: fear and the killing gap
         /// <summary>Inside this distance (m) the man is committed and fear no longer applies.</summary>
         public static float CommittedContactDistance = 2.6f;
+
+        /// <summary>
+        /// Added to a man's own weapon reach when deciding whether he is committed. Keeps a
+        /// spearman standing at the length of his spear from being treated as still hesitating
+        /// at the edge, which a fixed CommittedContactDistance did.
+        /// </summary>
+        public static float CommittedReachMargin = 0.6f;
 
         /// <summary>Movement-delay multiplier for a man at his most afraid. Higher = hangs back harder.</summary>
         public static float MaxHesitationFactor = 3.20f;
@@ -249,6 +335,14 @@ namespace TacticalWarfareAI.Core
 
         /// <summary>Attack-chance multiplier against a shield that is facing you. Low = stop feeding it.</summary>
         public static float VersusShieldAggression = 0.55f;
+
+        /// <summary>
+        /// How hard a man works round the edge of a shield that is facing him. This is the other
+        /// half of <see cref="VersusShieldAggression"/>: without it, "stop swinging into the
+        /// shield" is just standing there doing nothing. Applied through the INTENT group so
+        /// features 4 and 14 cannot suppress it along with the anti-blob circling.
+        /// </summary>
+        public static float VersusShieldSideStep = 1.70f;
 
         /// <summary>Attack-chance multiplier against an unshielded two-hander: punish the gaps.</summary>
         public static float VersusTwoHanderAggression = 1.25f;
@@ -505,6 +599,7 @@ namespace TacticalWarfareAI.Core
                 case "BraceGuardFactor":        BraceGuardFactor        = ParseFloat(value, BraceGuardFactor); break;
 
                 case "CommittedContactDistance":  CommittedContactDistance  = ParseFloat(value, CommittedContactDistance); break;
+                case "CommittedReachMargin":      CommittedReachMargin      = ParseFloat(value, CommittedReachMargin); break;
                 case "MaxHesitationFactor":       MaxHesitationFactor       = ParseFloat(value, MaxHesitationFactor); break;
                 case "MinAggressionFactor":       MinAggressionFactor       = ParseFloat(value, MinAggressionFactor); break;
                 case "SurgeShare":                SurgeShare                = ParseFloat(value, SurgeShare); break;
@@ -512,6 +607,7 @@ namespace TacticalWarfareAI.Core
                 case "VersusSpearGuard":          VersusSpearGuard          = ParseFloat(value, VersusSpearGuard); break;
                 case "VersusSpearCounter":        VersusSpearCounter        = ParseFloat(value, VersusSpearCounter); break;
                 case "VersusShieldAggression":    VersusShieldAggression    = ParseFloat(value, VersusShieldAggression); break;
+                case "VersusShieldSideStep":      VersusShieldSideStep      = ParseFloat(value, VersusShieldSideStep); break;
                 case "VersusTwoHanderAggression": VersusTwoHanderAggression = ParseFloat(value, VersusTwoHanderAggression); break;
                 case "VersusTwoHanderCounter":    VersusTwoHanderCounter    = ParseFloat(value, VersusTwoHanderCounter); break;
 
@@ -521,6 +617,7 @@ namespace TacticalWarfareAI.Core
                 case "BracedPolearmFavor":       BracedPolearmFavor       = ParseFloat(value, BracedPolearmFavor); break;
                 case "TwoHandedCrushDistance":   TwoHandedCrushDistance   = ParseFloat(value, TwoHandedCrushDistance); break;
                 case "WeaponChoiceScanRadius":   WeaponChoiceScanRadius   = ParseFloat(value, WeaponChoiceScanRadius); break;
+                case "AntiCavalryWatchRadius":   AntiCavalryWatchRadius   = ParseFloat(value, AntiCavalryWatchRadius); break;
                 case "AssertiveWeaponSwitch":    AssertiveWeaponSwitch    = ParseBool(value, AssertiveWeaponSwitch); break;
                 case "WeaponSwitchCooldown":     WeaponSwitchCooldown     = ParseFloat(value, WeaponSwitchCooldown); break;
 
@@ -532,6 +629,7 @@ namespace TacticalWarfareAI.Core
                 case "FocusSwitchHysteresis":   FocusSwitchHysteresis   = ParseFloat(value, FocusSwitchHysteresis); break;
                 case "EnableFriendlyLaneCheck": EnableFriendlyLaneCheck = ParseBool(value, EnableFriendlyLaneCheck); break;
                 case "FriendlyLaneHalfWidth":   FriendlyLaneHalfWidth   = ParseFloat(value, FriendlyLaneHalfWidth); break;
+                case "FriendlyLaneFlatRange":   FriendlyLaneFlatRange   = ParseFloat(value, FriendlyLaneFlatRange); break;
                 case "ShootOverHeightMargin":   ShootOverHeightMargin   = ParseFloat(value, ShootOverHeightMargin); break;
 
                 case "HighGroundSearchRadius":  HighGroundSearchRadius  = ParseFloat(value, HighGroundSearchRadius); break;
@@ -556,6 +654,10 @@ namespace TacticalWarfareAI.Core
                 case "BlobRadius":           BlobRadius           = ParseFloat(value, BlobRadius); break;
                 case "BlobAllyThreshold":    BlobAllyThreshold    = ParseInt(value, BlobAllyThreshold); break;
                 case "SurroundAdvantage":    SurroundAdvantage    = ParseInt(value, SurroundAdvantage); break;
+
+                // Read by the installer script, not by the mod. Listed here so it does not
+                // show up in the log as an unknown key on every launch.
+                case "ConfigSchema": break;
 
                 default:
                     TwaLog.Info("Unknown config key '" + key + "' ignored.");

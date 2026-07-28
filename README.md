@@ -17,11 +17,31 @@ This is a snapshot for safekeeping, not a tested release.
 
 * **Features 1–5 have been confirmed alive in a real battle** — the log's `pass stats`
   counters moved and no errors were raised. See *Test logs* at the bottom.
-* **Features 6–15 have never run in a battle.** They compile and they survived a code
+* **Features 6–15 have never run in a battle.** They compile and they have been through a
   review, and that is all that is known about them.
-* Every feature has its own switch in `ModuleData/tactical_warfare_ai.txt` (and in the
-  in-game menu) plus its own counter in the log heartbeat, so a misbehaving one can be
-  isolated and switched off without rebuilding.
+* Every feature has its own switch in `ModuleData/tactical_warfare_ai.txt` plus its own
+  counter in the log heartbeat, so a misbehaving one can be isolated and switched off.
+
+### What the review round changed
+
+A full adversarial review raised 50 findings against v1.2; the ones that survived verification
+were fixed. Three are worth stating outright, because all three were the kind of defect that
+compiles cleanly, raises nothing in the log, and simply makes a feature do nothing:
+
+* **`GetRealWeaponLength()` already returns metres** — its body is the item XML's centimetre
+  value divided by 100. The code multiplied by 0.01 a second time, which turned a 1.1 m sword
+  into 0.011. Features 8 and 13 had therefore never executed at all, and feature 4's spacing
+  was not merely inert but inverted: every weapon in the game clamped to the minimum, telling
+  every soldier to close to the tightest allowed distance.
+* **A re-entry counter decremented in a postfix** — see *Why there is also a Finalizer*. One
+  exception killed seven features for the session.
+* **Feature 6b parks sheltering archers behind their own infantry, and feature 7c refuses to
+  shoot through friendly formations.** Together they guaranteed permanent silence: taking
+  shelter meant never firing again. Archers now arc over allies beyond `FriendlyLaneFlatRange`,
+  which is also what they did historically.
+
+The remaining known-open items are two bounded performance concerns, deliberately left until
+there is a real battle to measure rather than optimised blind. See *Honest caveats*.
 
 ---
 
@@ -90,7 +110,7 @@ Feature 11's death shock rides on `MissionBehavior.OnAgentRemoved`, which the mi
 already overrides. It runs *before* the per-agent cleanup, while the fallen agent still has a
 position, a team and a formation to locate the shock with.
 
-### Why there is also a Prefix
+### Why there is also a Prefix, and a Finalizer
 
 Every implementation in a hierarchy is patched, because virtual dispatch could land on any of
 them. But a derived method that calls `base.Xxx(...)` would then fire our postfix **twice** for
@@ -98,6 +118,15 @@ one logical call — and the spacing term is multiplicative, so it would be appl
 prefix does nothing but increment a `[ThreadStatic]` re-entry counter; only the outermost
 postfix does work. (`[ThreadStatic]` because Bannerlord refreshes some agent stats on engine
 worker threads.)
+
+**The decrement lives in a Finalizer, and this is not a stylistic choice.** Harmony does not run
+a postfix when the original method throws. With the decrement in the postfix, a single exception
+anywhere in any implementation — ours, the base game's, or a completely unrelated mod's override
+— leaked the counter by one, permanently. It then sat at 1, every later call concluded "I am a
+nested call" and returned, and the postfix never applied anything again for the rest of the
+session. Seven features died together, silently, with the log showing nothing but the one
+original exception. A finalizer runs on both the normal and the exceptional path, so that is
+where the decrement belongs.
 
 ### Not patched on purpose
 
@@ -313,15 +342,23 @@ after the original.
 
 ## Configuration
 
-Two interchangeable ways, same values:
+**`ModuleData\tactical_warfare_ai.txt`** — plain `key = value`, read once at game start. It is
+the only way to change anything. 127 keys; every one is verified to have a matching parser case,
+because a setting without one is silently ignored.
 
-* **`ModuleData\tactical_warfare_ai.txt`** — plain `key = value`, read at game start.
-* **In-game:** *Options → Mod Options → Tactical Warfare AI*, when MCM is installed. Seventeen
-  groups, one per feature plus performance and debug, every setting with a tooltip.
+**The in-game MCM page is READ ONLY** (*Options → Mod Options → Tactical Warfare AI*). It lists
+the fifteen features with what each does and whether it is on, plus the performance model. Every
+property there has a setter that deliberately discards what it is given.
 
-The menu properties are proxies straight onto the same variables the text file writes — there is
-no second copy to keep in sync. Precedence: the text file loads first, then MCM pushes whatever
-was last saved in the menu over it. Without MCM the text file is simply authoritative.
+That is a deliberate design decision, not a missing feature. Several features borrow engine state
+for the duration of a battle — automatic target selection switched off on an agent, a formation
+put on hold-your-fire, a man pinned to his slot in the line — and each is handed back along a
+path that only runs *while that feature is enabled*. Live toggles therefore stranded that state
+permanently: archers that never fired again, men swinging at a corpse, soldiers frozen in place.
+Three separate critical defects, all the same shape. Freezing the settings for the session does
+not paper over them; it deletes the transition that caused them.
+
+Changes take effect the next time the game starts.
 
 ---
 

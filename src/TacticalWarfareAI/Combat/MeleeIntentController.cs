@@ -94,6 +94,7 @@ namespace TacticalWarfareAI.Combat
             float aggression = 1f;
             float guard = 1f;
             float counter = 1f;
+            float sideStep = 1f;
 
             if (TwaSettings.EnableCombatHesitation)
             {
@@ -103,7 +104,7 @@ namespace TacticalWarfareAI.Combat
 
             if (TwaSettings.EnableOpponentReading && hasOpponent)
             {
-                ApplyOpponentReading(agent, opponent, ref aggression, ref guard, ref counter);
+                ApplyOpponentReading(agent, opponent, ref aggression, ref guard, ref counter, ref sideStep);
             }
 
             // FEATURE 13 comes last so it can override the fear terms above: a spearman who
@@ -116,17 +117,37 @@ namespace TacticalWarfareAI.Combat
             }
 
             bool wantsNeutral = Near(hesitation, 1f) && Near(aggression, 1f)
-                             && Near(guard, 1f) && Near(counter, 1f);
+                             && Near(guard, 1f) && Near(counter, 1f) && Near(sideStep, 1f);
             if (wantsNeutral) return ClearIfNeeded(agent);
 
-            if (AgentTuningStore.IntentMatches(agent.Index, hesitation, aggression, guard, counter))
+            if (AgentTuningStore.IntentMatches(agent.Index, hesitation, aggression, guard, counter, sideStep))
             {
                 return false;
             }
 
-            AgentTuningStore.SetIntent(agent.Index, hesitation, aggression, guard, counter);
+            AgentTuningStore.SetIntent(agent.Index, hesitation, aggression, guard, counter, sideStep);
             agent.UpdateAgentProperties(); // stat model runs, then our postfix applies the bias
             return true;
+        }
+
+        /// <summary>
+        /// The distance at which THIS man counts as committed: whichever is greater of the
+        /// configured baseline and his own weapon's reach plus a small margin. A spearman
+        /// fighting at the length of his spear is as committed as a swordsman nose to nose.
+        /// </summary>
+        private static float CommittedRangeOf(Agent agent)
+        {
+            float baseline = TwaSettings.CommittedContactDistance;
+
+            MissionWeapon wielded = agent.WieldedWeapon;
+            if (wielded.IsEmpty) return baseline;
+
+            WeaponComponentData usage = wielded.CurrentUsageItem;
+            if (usage == null || !usage.IsMeleeWeapon) return baseline;
+
+            // GetRealWeaponLength() is in METRES already — see the note in WeaponChoiceController.
+            float reach = usage.GetRealWeaponLength() + TwaSettings.CommittedReachMargin;
+            return reach > baseline ? reach : baseline;
         }
 
         // ------------------------------------------------------------------ feature 9
@@ -135,10 +156,15 @@ namespace TacticalWarfareAI.Combat
         {
             // Already locked in a fight at arm's length? Then the decision to close was made
             // and hesitating now just means dying with your guard up. Fear applies at the EDGE.
+            //
+            // "Arm's length" has to be measured in HIS arm, not a fixed 2.6 m. Feature 4 keeps a
+            // spearman deliberately standing further out than a swordsman — that is the whole
+            // point of it — so a fixed threshold meant pikemen and spearmen never counted as
+            // committed and hesitated permanently, exactly the troops whose job is to stand.
             if (opponent != null)
             {
                 float gap = agent.Position.AsVec2.Distance(opponent.Position.AsVec2);
-                if (gap <= TwaSettings.CommittedContactDistance) return;
+                if (gap <= CommittedRangeOf(agent)) return;
             }
 
             // 0 = this man is about to break, 1 = steady.
@@ -243,7 +269,8 @@ namespace TacticalWarfareAI.Combat
 
         // ------------------------------------------------------------------ feature 10
         private void ApplyOpponentReading(Agent agent, Agent opponent,
-                                          ref float aggression, ref float guard, ref float counter)
+                                          ref float aggression, ref float guard, ref float counter,
+                                          ref float sideStep)
         {
             MissionWeapon theirs = opponent.WieldedWeapon;
             if (theirs.IsEmpty) return;
@@ -266,8 +293,17 @@ namespace TacticalWarfareAI.Combat
             if (opponent.HasShieldCached && IsFacing(opponent, agent.Position.AsVec2))
             {
                 // Hitting a shield that is pointed at you accomplishes nothing. Stop swinging
-                // into it; the spacing controller's side-step bias is what walks you around it.
+                // into it and work round the edge instead.
+                //
+                // The side-step has to be raised HERE rather than left to the spacing
+                // controller. Features 4 and 14 deliberately suppress the anti-blob side-step
+                // once a man is settled in a duel (circling is what makes a melee look like a
+                // whirlpool), which is precisely the state this branch fires in — so the "walk
+                // around the shield" half of this play never happened at all. This is a
+                // different intent from anti-blob circling: it is aimed at one specific shield,
+                // and it is the only reason lowering the aggression is not simply passivity.
                 aggression *= TwaSettings.VersusShieldAggression;
+                sideStep *= TwaSettings.VersusShieldSideStep;
                 touched = true;
             }
             else if (usage.IsTwoHanded && !opponent.HasShieldCached)

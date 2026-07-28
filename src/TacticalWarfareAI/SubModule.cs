@@ -94,7 +94,9 @@ namespace TacticalWarfareAI
                 new HarmonyMethod(AccessTools.Method(typeof(AgentStatCalculateModelPatch),
                                                      nameof(AgentStatCalculateModelPatch.UpdateAgentStatsPrefix))),
                 new HarmonyMethod(AccessTools.Method(typeof(AgentStatCalculateModelPatch),
-                                                     nameof(AgentStatCalculateModelPatch.UpdateAgentStatsPostfix))));
+                                                     nameof(AgentStatCalculateModelPatch.UpdateAgentStatsPostfix))),
+                new HarmonyMethod(AccessTools.Method(typeof(AgentStatCalculateModelPatch),
+                                                     nameof(AgentStatCalculateModelPatch.UpdateAgentStatsFinalizer))));
 
             // ------------------------------------------------------------------ FEATURE 1
             // TaleWorlds.MountAndBlade.TacticComponent.TickOccasionally()
@@ -111,7 +113,9 @@ namespace TacticalWarfareAI
                 new HarmonyMethod(AccessTools.Method(typeof(TacticComponentPatch),
                                                      nameof(TacticComponentPatch.TickOccasionallyPrefix))),
                 new HarmonyMethod(AccessTools.Method(typeof(TacticComponentPatch),
-                                                     nameof(TacticComponentPatch.TickOccasionallyPostfix))));
+                                                     nameof(TacticComponentPatch.TickOccasionallyPostfix))),
+                new HarmonyMethod(AccessTools.Method(typeof(TacticComponentPatch),
+                                                     nameof(TacticComponentPatch.TickOccasionallyFinalizer))));
 
             TwaLog.Info("Harmony ready: " + statPatches + " stat-model implementation(s), " +
                         tacticPatches + " tactic implementation(s) patched.");
@@ -176,23 +180,11 @@ namespace TacticalWarfareAI
 
             if (mission == null) return;
             if (mission.CombatType != Mission.MissionCombatType.Combat) return;
-            // EVERY feature that keeps per-mission state must be listed here, not just the
-            // agent-level ones: the mission logic registered below is the only thing that
-            // resets the controllers between battles. Miss one and its statics carry the
-            // previous battle's clock into the next one, silently disabling it (the pass
-            // gate sees a future timestamp) until that much time has elapsed again.
-            if (!TwaSettings.EnableTargetPrioritization &&
-                !TwaSettings.EnableSpacingControl &&
-                !TwaSettings.EnableCombatFatigue &&
-                !TwaSettings.EnableFormationIntelligence &&
-                !TwaSettings.EnablePositioning &&
-                !TwaSettings.EnableFireDiscipline &&
-                !TwaSettings.EnableWeaponChoice &&
-                !TwaSettings.EnableCombatHesitation &&
-                !TwaSettings.EnableOpponentReading &&
-                !TwaSettings.EnableAntiCavalrySpear &&
-                !TwaSettings.EnableMoraleShock &&
-                !TwaSettings.EnableCavalryCycle) return;
+            // The mission logic registered below is the only thing that resets every controller
+            // between battles, so this gate has to be the widest one in the codebase. It used
+            // to be a hand-written list of flags and it was twice missing a newly added feature
+            // — see TwaSettings.AnyFeatureEnabled for why that list no longer lives here.
+            if (!TwaSettings.AnyFeatureEnabled) return;
 
             AgentStatCalculateModelPatch.ResetSession();
             TacticComponentPatch.ResetSession();

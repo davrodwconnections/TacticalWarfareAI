@@ -65,6 +65,40 @@ namespace TacticalWarfareAI.Tactics
             _focusSwitches = 0;
         }
 
+        /// <summary>
+        /// Hands every formation we silenced back to the native commander.
+        ///
+        /// This matters more than the other controllers' resets: hold-your-fire is a STICKY
+        /// order. Clearing our bookkeeping without clearing the order would leave archers who
+        /// happened to be holding at that moment silent for the rest of the battle, with
+        /// nothing left running that could ever release them.
+        /// </summary>
+        public static void ReleaseAll()
+        {
+            Mission mission = Mission.Current;
+            if (mission == null) { StateByFormation.Clear(); return; }
+
+            foreach (Team team in mission.Teams)
+            {
+                if (team == null || !team.IsValid) continue;
+
+                MBList<Formation> own = team.FormationsIncludingEmpty;
+                for (int i = 0; i < own.Count; i++)
+                {
+                    Formation f = own[i];
+                    if (f == null || f.CountOfUnits <= 0) continue;
+
+                    FireState state;
+                    if (!StateByFormation.TryGetValue(FormationKey(f), out state)) continue;
+                    if (!state.Holding) continue;
+
+                    f.SetFiringOrder(FiringOrder.FiringOrderFireAtWill);
+                }
+            }
+
+            StateByFormation.Clear();
+        }
+
         /// <summary>Read-and-reset counters for the mission-logic heartbeat.</summary>
         public static void TakeCounters(out int holdOrders, out int focusSwitches)
         {
@@ -237,6 +271,17 @@ namespace TacticalWarfareAI.Tactics
                 // Only what is genuinely BETWEEN us and the target can be hit by our arrows.
                 float along = Vec2.DotProduct(delta, laneDir);
                 if (along <= 0f || along >= laneLength) continue;
+
+                // Archers shot OVER their own line as a matter of course — a volley leaves at
+                // an angle and comes down beyond the friendly ranks. Only men close enough to
+                // be on the flat part of the trajectory are actually in danger.
+                //
+                // This is not a nicety. Feature 6b parks sheltering archers ShelterDepth (22 m)
+                // behind their own infantry, which puts that infantry in the lane BY
+                // CONSTRUCTION. Without this range test every archer who took shelter was then
+                // ordered to hold fire for the rest of the battle, so 6b silently converted a
+                // formation that was shooting into one that was only hiding.
+                if (along > TwaSettings.FriendlyLaneFlatRange) continue;
 
                 float lateral = MathF.Abs(laneDir.x * delta.y - laneDir.y * delta.x);
                 float halfCorridor = TwaSettings.FriendlyLaneHalfWidth + ally.Width * 0.5f;

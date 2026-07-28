@@ -42,22 +42,31 @@ namespace TacticalWarfareAI.Patches
         /// </summary>
         public static void TickOccasionallyPrefix()
         {
-            if (_depth < 0 || _depth > 8) _depth = 0;
+            if (_depth < 0) _depth = 0;
             _depth++;
+        }
+
+        /// <summary>
+        /// Harmony FINALIZER — the only place the depth counter is decremented. It runs whether
+        /// or not the original threw, which the postfix does not. See the identical note in
+        /// <see cref="AgentStatCalculateModelPatch.UpdateAgentStatsFinalizer"/>: decrementing in
+        /// the postfix meant one exception from any tactic (including another mod's) left the
+        /// counter stuck at 1 and silently killed every formation-beat feature for the session.
+        /// </summary>
+        public static void TickOccasionallyFinalizer()
+        {
+            _depth--;
+            if (_depth < 0) _depth = 0;
         }
 
         public static void TickOccasionallyPostfix(TacticComponent __instance)
         {
-            _depth--;
-            if (_depth > 0) return;
-            if (_depth < 0) _depth = 0;
+            // Only the OUTERMOST beat acts. The finalizer owns the decrement, so our own frame
+            // is still counted here: depth 1 means outermost.
+            if (_depth != 1) return;
 
             if (_disarmed) return;
-            if (!TwaSettings.EnableFormationIntelligence &&
-                !TwaSettings.EnablePositioning &&
-                !TwaSettings.EnableFireDiscipline &&
-                !TwaSettings.EnableCavalryCycle &&
-                !TwaSettings.EnableMoraleShock) return;
+            if (!TwaSettings.AnyTacticBeatFeature) return;
             if (__instance == null) return;
 
             try
@@ -67,7 +76,13 @@ namespace TacticalWarfareAI.Patches
                 // movement order of its own. The other order would let the pincer aim a
                 // squadron that is already mid-withdrawal.
                 if (TwaSettings.EnableCavalryCycle) CavalryCycleController.OnTacticTicked(__instance);
-                if (TwaSettings.EnableFormationIntelligence) FormationReactionController.OnTacticTicked(__instance);
+                // Feature 4's formation half (widening unit spacing once blades are crossed)
+                // lives in this controller too, so it has to run when EITHER is enabled. The
+                // controller itself decides which half does the work.
+                if (TwaSettings.EnableFormationIntelligence || TwaSettings.EnableSpacingControl)
+                {
+                    FormationReactionController.OnTacticTicked(__instance);
+                }
                 if (TwaSettings.EnablePositioning) PositioningController.OnTacticTicked(__instance);
                 if (TwaSettings.EnableFireDiscipline) FireDisciplineController.OnTacticTicked(__instance);
                 if (TwaSettings.EnableMoraleShock)
@@ -87,8 +102,37 @@ namespace TacticalWarfareAI.Patches
                 if (_failures >= MaxFailures)
                 {
                     _disarmed = true;
+
+                    // Disarming without cleaning up would leave the battle frozen in whatever
+                    // half-applied state we had reached: formations on hold-your-fire that
+                    // nobody will ever release, squadrons mid-withdrawal whose state machine
+                    // has stopped ticking, cavalry facing a rally point they were told to
+                    // reach. Give all of it back to the native commander before going quiet.
+                    ReleaseBorrowedFormationState();
+
                     TwaLog.Error("Disarming TacticComponentPatch for the rest of this session.");
                 }
+            }
+        }
+
+        /// <summary>
+        /// Hands every formation-level thing we borrowed back to the native commander. Wrapped
+        /// separately because this runs on the failure path, where the last thing wanted is a
+        /// second exception on the way out.
+        /// </summary>
+        private static void ReleaseBorrowedFormationState()
+        {
+            try
+            {
+                FireDisciplineController.ReleaseAll();
+                CavalryCycleController.ReleaseAll();
+                FormationReactionController.Reset();
+                PositioningController.Reset();
+                CavalryRouting.Reset();
+            }
+            catch (Exception e)
+            {
+                TwaLog.Error("Failed to release formation state while disarming.", e);
             }
         }
 

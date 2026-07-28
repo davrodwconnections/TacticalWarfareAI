@@ -63,6 +63,39 @@ namespace TacticalWarfareAI.Tactics
             _recharges = 0;
         }
 
+        /// <summary>
+        /// Gives every squadron back to the native commander. A formation abandoned mid-cycle
+        /// is worse than one we never touched: it is sitting on a Move order towards a rally
+        /// point, and the state machine that was going to turn that back into a charge has
+        /// stopped running. Anything not already charging is put back on the attack.
+        /// </summary>
+        public static void ReleaseAll()
+        {
+            Mission mission = Mission.Current;
+            if (mission == null) { StateByFormation.Clear(); NextPassByTeam.Clear(); return; }
+
+            foreach (Team team in mission.Teams)
+            {
+                if (team == null || !team.IsValid) continue;
+
+                MBList<Formation> own = team.FormationsIncludingEmpty;
+                for (int i = 0; i < own.Count; i++)
+                {
+                    Formation f = own[i];
+                    if (f == null || f.CountOfUnits <= 0 || !f.IsAIControlled) continue;
+
+                    CycleState state;
+                    if (!StateByFormation.TryGetValue(FormationKey(f), out state)) continue;
+                    if (state.Phase == Phase.Charging) continue;
+
+                    f.SetMovementOrder(MovementOrder.MovementOrderCharge);
+                }
+            }
+
+            StateByFormation.Clear();
+            NextPassByTeam.Clear();
+        }
+
         public static void TakeCounters(out int withdrawals, out int recharges)
         {
             withdrawals = _withdrawals;
@@ -221,20 +254,30 @@ namespace TacticalWarfareAI.Tactics
             return AverageSpeed(f) < TwaSettings.SpentChargeSpeed;
         }
 
+        // Accumulators for AverageSpeed. Static fields rather than captured locals because a
+        // lambda that closes over locals allocates a display-class object on EVERY call, and
+        // this runs per cavalry formation per beat for the whole battle. The delegate below is
+        // allocated once and reused. Main thread only, like the rest of this controller.
+        private static float _speedSum;
+        private static int _speedCount;
+        private static readonly System.Action<Agent> AccumulateSpeed = AccumulateSpeedOf;
+
+        private static void AccumulateSpeedOf(Agent a)
+        {
+            if (a == null || !a.IsActive() || !a.HasMount) return;
+            _speedSum += a.MovementVelocity.Length;
+            _speedCount++;
+        }
+
         /// <summary>Mean ground speed of the formation's mounted men, in m/s.</summary>
         private static float AverageSpeed(Formation f)
         {
-            float sum = 0f;
-            int count = 0;
+            _speedSum = 0f;
+            _speedCount = 0;
 
-            f.ApplyActionOnEachUnit(delegate (Agent a)
-            {
-                if (a == null || !a.IsActive() || !a.HasMount) return;
-                sum += a.MovementVelocity.Length;
-                count++;
-            }, null);
+            f.ApplyActionOnEachUnit(AccumulateSpeed, null);
 
-            return count > 0 ? sum / count : float.MaxValue; // no riders left: never "spent"
+            return _speedCount > 0 ? _speedSum / _speedCount : float.MaxValue; // no riders: never "spent"
         }
 
         private static bool ReachedRally(Formation f, CycleState state)

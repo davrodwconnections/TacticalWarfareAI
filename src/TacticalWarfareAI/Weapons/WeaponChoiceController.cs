@@ -60,19 +60,30 @@ namespace TacticalWarfareAI.Weapons
         /// <returns>true when this agent's weapon bias changed, i.e. a stat refresh is worth spending.</returns>
         public bool Evaluate(Mission mission, Agent agent)
         {
+            // Every early exit CLEARS the bias rather than just returning. A man who sheathed
+            // his spear for a bow, or who walked out of the fight, would otherwise keep the
+            // weapon-preference multipliers he was given while fighting — applied for the rest
+            // of the battle by the stat postfix, with nothing left running that would revisit
+            // them. Abandoning a bias in place is the same class of bug as abandoning a
+            // borrowed engine flag.
             MissionWeapon wielded = agent.WieldedWeapon;
-            if (wielded.IsEmpty) return false;
+            if (wielded.IsEmpty) return ClearWeaponBiasIfNeeded(agent);
 
             WeaponComponentData usage = wielded.CurrentUsageItem;
-            if (usage == null || !usage.IsMeleeWeapon) return false; // archers are feature 7's business
+            if (usage == null || !usage.IsMeleeWeapon) return ClearWeaponBiasIfNeeded(agent);
 
             Agent enemy = NearestEnemy(mission, agent);
-            if (enemy == null) return false;
+            if (enemy == null) return ClearWeaponBiasIfNeeded(agent);
 
             float distance = agent.Position.AsVec2.Distance(enemy.Position.AsVec2);
 
-            // Weapon lengths are centimetres; the rest of the world is metres.
-            float reach = usage.GetRealWeaponLength() * 0.01f;
+            // GetRealWeaponLength() ALREADY returns metres — its body is
+            //   (float)WeaponLength * 0.01f + <grip offset>
+            // where WeaponLength is the centimetre value from the item XML. This used to
+            // multiply by 0.01 a second time, which turned a 1.1 m sword into 0.011 and made
+            // the guard below reject every weapon in the game: features 8 and 13 never ran
+            // once. Do not "convert" this value.
+            float reach = usage.GetRealWeaponLength();
             if (reach < 0.2f) return false;
 
             bool holdingPolearm = usage.IsPolearm;
@@ -89,7 +100,14 @@ namespace TacticalWarfareAI.Weapons
             // what kills the horse, and dropping it also guarantees the engine will never
             // brace this man, since bracing requires the polearm in hand. Without this check
             // the mod would actively disarm its own spearmen in front of a charge.
-            bool facingCavalry = TwaSettings.EnableAntiCavalrySpear && enemy.HasMount;
+            //
+            // The threat is looked for INDEPENDENTLY rather than read off whoever this man is
+            // currently fighting. Feature 14 pairs foot soldiers off against each other, so a
+            // spearman locked onto an infantryman would have reported "no cavalry here" and
+            // dropped his spear at the exact moment a charge arrived — the two features would
+            // have combined into the precise failure feature 13 exists to prevent.
+            bool facingCavalry = TwaSettings.EnableAntiCavalrySpear &&
+                                 (enemy.HasMount || IsCavalryClosing(mission, agent));
 
             if (holdingPolearm && facingCavalry)
             {
@@ -111,6 +129,12 @@ namespace TacticalWarfareAI.Weapons
 
                 return needsWrite;
             }
+
+            // Past this point everything belongs to FEATURE 8. The caller now also lets us in
+            // when only feature 13 is enabled, so its switch has to be honoured here rather
+            // than at the call site — otherwise turning feature 8 off would leave its weapon
+            // biases still being written.
+            if (!TwaSettings.EnableWeaponChoice) return ClearWeaponBiasIfNeeded(agent);
 
             if (holdingPolearm)
             {
@@ -151,6 +175,44 @@ namespace TacticalWarfareAI.Weapons
             return changed;
         }
 
+        /// <summary>
+        /// True when a mounted enemy is close enough that this man's spear is what matters,
+        /// regardless of who he happens to be duelling. Uses the engine's broad-phase query and
+        /// only runs for men actually holding a polearm, so it costs nothing for the rest.
+        /// </summary>
+        private bool IsCavalryClosing(Mission mission, Agent agent)
+        {
+            Team team = agent.Team;
+            if (team == null) return false;
+
+            _scratch.Clear();
+            mission.GetNearbyEnemyAgents(agent.Position.AsVec2,
+                                         TwaSettings.AntiCavalryWatchRadius,
+                                         team,
+                                         _scratch);
+
+            for (int i = 0; i < _scratch.Count; i++)
+            {
+                Agent other = _scratch[i];
+                if (other != null && other.IsActive() && other.HasMount) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Returns this man's weapon bias to neutral. Used when feature 8 is off but we were
+        /// let in by feature 13: a bias written on an earlier pass must not simply be
+        /// abandoned in place, or the agent keeps fighting under a rule nobody is applying.
+        /// </summary>
+        private static bool ClearWeaponBiasIfNeeded(Agent agent)
+        {
+            if (AgentTuningStore.WeaponMatches(agent.Index, 1f, 1f)) return false;
+
+            AgentTuningStore.SetWeapon(agent.Index, 1f, 1f);
+            return true;
+        }
+
         // ------------------------------------------------------------------ the order
         /// <summary>
         /// Forces the wield when the nudge is not trusted to be enough. Only ever swaps to a
@@ -185,7 +247,7 @@ namespace TacticalWarfareAI.Weapons
                 WeaponComponentData usage = candidate.CurrentUsageItem;
                 if (usage == null || !usage.IsMeleeWeapon || usage.IsPolearm) continue;
 
-                float reach = usage.GetRealWeaponLength() * 0.01f;
+                float reach = usage.GetRealWeaponLength();   // already metres; see Evaluate
                 if (reach >= currentReach) continue;  // not actually shorter: pointless swap
 
                 // Among the sidearms, the longest still-shorter one is the best compromise.

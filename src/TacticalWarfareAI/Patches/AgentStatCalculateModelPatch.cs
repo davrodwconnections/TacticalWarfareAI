@@ -50,10 +50,29 @@ namespace TacticalWarfareAI.Patches
         /// </summary>
         public static void UpdateAgentStatsPrefix()
         {
-            // Defensive: if the original ever throws, Harmony skips the postfix and the counter
-            // leaks. Anything this deep is a leak, not real nesting, so start over.
-            if (_depth < 0 || _depth > 8) _depth = 0;
+            if (_depth < 0) _depth = 0;
             _depth++;
+        }
+
+        /// <summary>
+        /// Harmony FINALIZER — the only place the depth counter is decremented.
+        ///
+        /// This used to live at the top of the postfix, which was a real and permanent bug:
+        /// Harmony does not run a postfix when the original method throws, so one exception in
+        /// ANY implementation of UpdateAgentStats (ours, the base game's, or another mod's)
+        /// leaked the counter by one. From that point the counter sat at 1, every later call
+        /// decremented to 1 again and concluded "I am a nested call", and the postfix never
+        /// applied anything again for the rest of the session — silently killing features 2,
+        /// 4a, 5, 8, 9, 10 and 13 together.
+        ///
+        /// A finalizer runs on both the normal and the exceptional path. Returning null (rather
+        /// than the exception) would swallow the error, so this returns nothing and lets any
+        /// original exception propagate exactly as it would without us.
+        /// </summary>
+        public static void UpdateAgentStatsFinalizer()
+        {
+            _depth--;
+            if (_depth < 0) _depth = 0;
         }
 
         /// <summary>
@@ -66,9 +85,9 @@ namespace TacticalWarfareAI.Patches
         /// </summary>
         public static void UpdateAgentStatsPostfix(Agent __0, AgentDrivenProperties __1)
         {
-            _depth--;
-            if (_depth > 0) return;  // inner base.UpdateAgentStats call; the outer one will apply
-            if (_depth < 0) _depth = 0;
+            // Only the OUTERMOST call applies. The counter is decremented by the finalizer, not
+            // here, so at this point our own frame is still counted: depth 1 means outermost.
+            if (_depth != 1) return;
 
             if (_disarmed) return;
 
@@ -212,11 +231,18 @@ namespace TacticalWarfareAI.Patches
                 WeaponComponentData usage = wielded.CurrentUsageItem;
                 if (usage != null && usage.IsMeleeWeapon)
                 {
+                    // GetRealWeaponLength() returns METRES: its body is the item XML's
+                    // centimetre value divided by 100, plus the grip offset. ReferenceWeaponReach
+                    // used to default to 110, i.e. it was written as though this were
+                    // centimetres — so every weapon scored 1.1/110 = 0.01 and clamped to
+                    // MinSpacingFactor. That was not a subtle error: every soldier in the game
+                    // was told to close to the tightest allowed distance, which is the exact
+                    // opposite of what this feature exists to do for polearms.
                     float reach = usage.GetRealWeaponLength();
-                    if (reach > 1f)
+                    if (reach > 0.2f)
                     {
                         float reference = TwaSettings.ReferenceWeaponReach;
-                        if (reference < 1f) reference = 1f;
+                        if (reference < 0.2f) reference = 0.2f;
                         reachFactor = Clamp(reach / reference,
                                             TwaSettings.MinSpacingFactor,
                                             TwaSettings.MaxSpacingFactor);
@@ -312,6 +338,20 @@ namespace TacticalWarfareAI.Patches
                 p.AiTryChamberAttackOnDecide = Clamp(p.AiTryChamberAttackOnDecide * tuning.CounterBias, 0f, 1f);
                 p.AIAttackOnParryChance = Clamp(p.AIAttackOnParryChance * tuning.CounterBias, 0f, 1f);
                 p.AIParryOnAttackAbility = Clamp(p.AIParryOnAttackAbility * tuning.CounterBias, 0f, 1f);
+            }
+
+            // FEATURE 10's shield play. This multiplies the SAME engine property as the spacing
+            // group's side-step, and that is deliberate: the two are independent reasons to work
+            // sideways, so they compose. It is applied from the intent group precisely so that
+            // features 4 and 14 suppressing anti-blob circling in a settled duel cannot also
+            // suppress this — the state where a man is circling one specific shield IS a settled
+            // duel, so sharing the spacing channel would have made this branch dead code.
+            if (Math.Abs(tuning.IntentSideStepBias - 1f) > 0.001f)
+            {
+                float side = p.AiMoveEnemySideTimeValue;
+                p.AiMoveEnemySideTimeValue = side > 0.01f
+                    ? side * tuning.IntentSideStepBias
+                    : tuning.IntentSideStepBias;
             }
         }
 

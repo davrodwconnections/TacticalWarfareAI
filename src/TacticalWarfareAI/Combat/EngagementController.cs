@@ -191,13 +191,10 @@ namespace TacticalWarfareAI.Combat
 
             Vec2 pos = agent.Position.AsVec2;
 
-            _scratch.Clear();
-            mission.GetNearbyEnemyAgents(pos, TwaSettings.EngagementRadius, team, _scratch);
-            if (_scratch.Count == 0) return ReleaseIfNeeded(agent);
-
-            if (!inContact && !HasAnyoneClose(pos)) return ReleaseIfNeeded(agent);
-
-            // Already settled on somebody who is still worth fighting? Then leave him alone.
+            // The settled-duel check comes FIRST, before the broad-phase query. Most men in a
+            // melee are already paired off and this returns immediately for all of them, so
+            // running the native spatial query above it meant paying for a search whose result
+            // was thrown away — on the majority of agents, every pass.
             // Stability IS the feature: a man who re-picks every pass is a man who circles.
             Agent current;
             if (_opponentOf.TryGetValue(agent.Index, out current))
@@ -210,6 +207,12 @@ namespace TacticalWarfareAI.Combat
 
                 ReleaseClaimOf(agent.Index);
             }
+
+            _scratch.Clear();
+            mission.GetNearbyEnemyAgents(pos, TwaSettings.EngagementRadius, team, _scratch);
+            if (_scratch.Count == 0) return ReleaseIfNeeded(agent);
+
+            if (!inContact && !HasAnyoneClose(pos)) return ReleaseIfNeeded(agent);
 
             Agent chosen = ChooseOpponent(agent, pos);
 
@@ -328,6 +331,14 @@ namespace TacticalWarfareAI.Combat
             if (!Manage(agent)) return false;
 
             _waiting.Add(agent.Index);
+
+            // A man arriving here may have been DUELLING a moment ago, in which case automatic
+            // target selection is still switched off and pointing at an opponent he has just
+            // given up. Left like that he would stand in the line locked onto someone else's
+            // fight, and — because the engine no longer re-targets him — never pick anybody
+            // again. Waiting is the engine's business; only the detach pin is ours.
+            agent.SetAutomaticTargetSelection(true);
+
             agent.SetDetachableFromFormation(false);
             _held++;
             return true;

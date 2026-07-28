@@ -38,13 +38,34 @@ if (Test-Path $xml) {
     if ($m) { $version = $m.Matches[0].Groups[1].Value }
 }
 
-# La configuracion del jugador vive en el destino y no debe perderse al reinstalar: si ya
-# hay un tactical_warfare_ai.txt instalado, se conserva y el nuevo queda al lado como
-# .nuevo para poder comparar las opciones que se hayan anadido.
+# La configuracion del jugador vive en el destino y no debe perderse al reinstalar. PERO
+# conservarla a ciegas es peligroso: si una opcion cambia de UNIDADES o de significado, el
+# archivo viejo reintroduce el bug que se acaba de arreglar. Paso de verdad con
+# ReferenceWeaponReach (110 cm -> 1.10 m).
+#
+# Por eso el archivo lleva una linea ConfigSchema. Si el numero cambia, la config vieja NO
+# se conserva: se guarda como .viejo y manda la nueva.
+function Get-ConfigSchema([string]$ruta) {
+    if (-not (Test-Path $ruta)) { return -1 }
+    $m = Select-String -Path $ruta -Pattern '^\s*ConfigSchema\s*=\s*(\d+)' | Select-Object -First 1
+    if ($m) { return [int]$m.Matches[0].Groups[1].Value }
+    return 0   # sin la linea = anterior a que existiera el esquema
+}
+
 $configDestino = Join-Path $destino 'ModuleData\tactical_warfare_ai.txt'
-$configPrevia  = $null
-if (Test-Path $configDestino) {
+$configOrigen  = Join-Path $origen  'ModuleData\tactical_warfare_ai.txt'
+
+$schemaViejo = Get-ConfigSchema $configDestino
+$schemaNuevo = Get-ConfigSchema $configOrigen
+
+$configPrevia = $null
+if ((Test-Path $configDestino) -and ($schemaViejo -eq $schemaNuevo)) {
     $configPrevia = Get-Content -Path $configDestino -Raw
+}
+elseif (Test-Path $configDestino) {
+    Copy-Item -Path $configDestino -Destination "$configDestino.viejo" -Force
+    Write-Host "El formato de la configuracion cambio (esquema $schemaViejo -> $schemaNuevo)." -ForegroundColor Yellow
+    Write-Host "Se instala la nueva. La tuya quedo como tactical_warfare_ai.txt.viejo" -ForegroundColor Yellow
 }
 
 Write-Host "Instalando Tactical Warfare AI $version ..." -ForegroundColor Cyan
