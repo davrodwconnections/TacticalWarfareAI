@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Structure deliberately mirrors Bannerlord.Diplomacy's manifest — a mod verified to pass
+  this game version's launcher. Two hard-won lessons encoded here:
+    * The vanilla Sandbox module's Id is "Sandbox", NOT "SandBox". A required dependency
+      on a misspelled id reads as a missing module and the launcher refuses to enable us.
+    * No ModulesToLoadAfterThis referencing mods that may not be installed (RBM et al.
+      used to be listed) - same refusal. Load order does not matter for correctness:
+      patches are applied at OnBeforeInitialModuleScreenSetAsRoot via a subclass scan
+      that sees every loaded mod regardless of order (see HarmonyTargets).
+  MCM (Bannerlord.MBOptionScreen) is declared so it loads before us; the code itself
+  treats it as optional (see McmIntegration) and falls back to the text config.
+-->
+<Module>
+  <Id value="TacticalWarfareAI" />
+  <Name value="Tactical Warfare AI" />
+  <Version value="v1.0.0" />
+  <DefaultModule value="false" />
+  <ModuleCategory value="Singleplayer" />
+  <ModuleType value="Community" />
+  <Official value="false" />
+
+  <DependedModules>
+    <DependedModule Id="Bannerlord.Harmony" />
+    <DependedModule Id="Bannerlord.MBOptionScreen" DependentVersion="v5.12.2" />
+    <DependedModule Id="Native" DependentVersion="v1.4.7" />
+    <DependedModule Id="SandBoxCore" DependentVersion="v1.4.7" />
+    <DependedModule Id="Sandbox" DependentVersion="v1.4.7" />
+    <DependedModule Id="StoryMode" DependentVersion="v1.4.7" />
+  </DependedModules>
+
+  <SubModules>
+    <SubModule>
+      <Name value="Tactical Warfare AI" />
+      <DLLName value="TacticalWarfareAI.dll" />
+      <SubModuleClassType value="TacticalWarfareAI.SubModule" />
+      <Tags>
+        <Tag key="DedicatedServerType" value="none" />
+        <Tag key="IsNoRenderModeElement" value="false" />
+      </Tags>
+    </SubModule>
+  </SubModules>
+
+  <Xmls />
+</Module>

@@ -1,0 +1,17 @@
+# Build intermediates and output — all regenerable from source with `dotnet build -c Release`.
+bin/
+obj/
+
+# The assembled, ready-to-copy module. Regenerable, and it holds a compiled DLL:
+# binaries do not belong in source control.
+Modulo-listo/
+
+# IDE / editor
+.vs/
+.idea/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+desktop.ini

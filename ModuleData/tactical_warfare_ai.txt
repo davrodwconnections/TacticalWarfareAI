@@ -1,0 +1,173 @@
+# Tactical Warfare AI - configuration
+#
+# Format: key = value    (lines starting with # or ; are ignored)
+# Unknown keys are ignored and noted in the log.
+# Log file: Documents\Mount and Blade II Bannerlord\Logs\TacticalWarfareAI.log
+
+# ---------------------------------------------------------------- master switches
+EnableFormationIntelligence = true
+EnableMeleeSkillScaling     = true
+EnableTargetPrioritization  = true
+EnableSpacingControl        = true
+EnableCombatFatigue         = true
+EnablePositioning           = true
+EnableFireDiscipline        = true
+EnableWeaponChoice          = true
+EnableCombatHesitation      = true
+EnableOpponentReading       = true
+VerboseLogging              = false
+
+# ---------------------------------------------------------------- performance
+# These four numbers ARE the performance dial. CPU cost is constant regardless of
+# battle size; raising them makes the AI react faster and costs more frame time.
+#
+#   AgentPassInterval     seconds between agent passes           (lower = snappier, costlier)
+#   AgentsPerPass         agents examined per pass               (higher = costlier)
+#   FormationPassInterval seconds between commander re-decisions
+#   StatRefreshesPerPass  Agent.UpdateAgentProperties() budget    (the expensive one)
+#
+# Defaults are tuned for a 1000+ unit battle on a mid-range CPU.
+# Strong CPU / battles under 500 men: try 0.06 / 96 / 0.5 / 24.
+AgentPassInterval     = 0.10
+AgentsPerPass         = 64
+FormationPassInterval = 0.75
+StatRefreshesPerPass  = 12
+TargetScanRadius      = 35
+
+# Experimental: let archers aim at the horse instead of the rider. The engine's aim
+# solver is not documented to accept a mount as a target, so this is off by default.
+# With it off, mounted riders already get a large priority bonus.
+AllowHorseTargets = false
+
+# ---------------------------------------------------- feature 1: formation reactions
+ShieldWallUnderFireRatio = 0.12
+ShieldWallMinShieldRatio = 0.45
+CavalryThreatDistance    = 70
+CavalryThreatRatio       = 0.30
+MeleeContactDistance     = 9
+EnablePincer             = true
+PincerLateralOffset      = 28
+PincerRearOffset         = 18
+PincerCommitDistance     = 16
+
+# ------------------------------------------------ feature 2: melee skill by troop tier
+# Troop level mapped to skill factor 0..1. MeleeSkillStrength blends the whole curve
+# against vanilla: 0 = untouched vanilla, 1 = full effect.
+RecruitLevel       = 6
+EliteLevel         = 31
+MinSkillFactor     = 0.10
+MeleeSkillStrength = 1.0
+
+# ---------------------------------------------------------------- feature 4: spacing
+# ReferenceWeaponReach is the weapon length (cm) that maps to "normal" spacing.
+# Longer weapons hold further out, shorter ones close in, clamped to Min/MaxSpacingFactor.
+ReferenceWeaponReach = 110
+MinSpacingFactor     = 0.70
+MaxSpacingFactor     = 2.30
+BlobRadius           = 1.7
+BlobAllyThreshold    = 4
+SurroundAdvantage    = 3
+
+# ------------------------------------------------------- feature 5: combat fatigue
+# Every agent has 0..100 stamina. Swinging, blocking and taking hits drain it; resting
+# brings it back. Below FatigueThreshold the agent's melee skill is scaled down, reaching
+# FatigueSkillFloor at 0 stamina - so an exhausted elite fights like a tired recruit.
+# Requires EnableMeleeSkillScaling (fatigue works by lowering that feature's skill factor).
+#
+# Rough math with the defaults: trading blows costs ~2 stamina/second, so a soldier
+# fighting non-stop tires below the threshold in ~30-45 s, and recovers in ~15 s of rest.
+SwingStaminaCost        = 3.0
+ShieldBlockStaminaCost  = 1.5
+ParryStaminaCost        = 2.5
+HitStaminaCostPerDamage = 0.10
+StaminaRegenPerSecond   = 3.5
+StaminaRegenDelay       = 2.5
+FatigueThreshold        = 60
+FatigueSkillFloor       = 0.35
+FatigueRefreshDelta     = 8
+
+# --------------------------------------------------- feature 6: positioning & terrain
+# Field battles only, AI-controlled formations only, all of it pre-contact.
+#   6a. Foot archers relocate to nearby high ground while the enemy is far,
+#       never straying more than MaxDetachDistance from their own infantry.
+#   6b. Enemy melee inside ArcherThreatDistance sends archers behind the infantry line.
+#   6c. Under a defensive tactic, the main infantry line anchors on local high ground
+#       while the enemy is still beyond DefendMinEnemyDistance.
+HighGroundSearchRadius  = 55
+MinHeightAdvantage      = 3.0
+MaxDetachDistance       = 90
+ArcherThreatDistance    = 45
+ShelterDepth            = 22
+PositionCommitSeconds   = 8
+DefendHighGroundRadius  = 40
+DefendMinEnemyDistance  = 80
+
+# ------------------------------------------------------ feature 7: fire discipline
+# Field battles only, AI-controlled ranged formations only.
+#   7a. Hold fire beyond EffectiveRangeFraction of the formation's REAL missile range
+#       (already corrected for shooting downhill), open up once inside it. The gap
+#       between the two fractions is hysteresis so the order does not flap.
+#   7b. Every ranged formation on a team concentrates on the same enemy formation.
+#       FocusFireBonus is a scoring nudge, not a command: a rider about to trample the
+#       archer still outranks the focus.
+#   7c. Hold fire when a friendly melee formation stands in the lane, unless shooting
+#       from at least ShootOverHeightMargin metres above them.
+EnableRangeDiscipline   = true
+EffectiveRangeFraction  = 0.70
+HoldFireRangeFraction   = 0.85
+EnableFocusFire         = true
+FocusFireBonus          = 45
+FocusSwitchHysteresis   = 35
+EnableFriendlyLaneCheck = true
+FriendlyLaneHalfWidth   = 6
+ShootOverHeightMargin   = 2.5
+
+# ------------------------------------------------------- feature 8: weapon choice
+# Soldiers carried a sidearm for a reason: a spear is the best weapon on the field
+# right up until the enemy is inside the point, and then it is a stick.
+#   * Enemy inside PolearmMinUsefulFraction of the spear's own length -> draw the sword
+#     (0.55 means a 2.5 m spear gives up at about 1.4 m).
+#   * Distance to spare AND standing in a braced line -> keep the point out.
+#   * Two-hander in a shoulder-to-shoulder press -> no room to swing, go short.
+#
+# The favor numbers are multipliers on the engine's own weapon preference, so this is a
+# lean, not a command. If it turns out the engine barely weighs them, switch on
+# AssertiveWeaponSwitch: that calls the game's own wield method, so the change is certain
+# — at the cost of looking abrupt. Cooldown applies either way.
+PolearmMinUsefulFraction = 0.55
+CrowdedPolearmFavor      = 0.25
+CrowdedSidearmFavor      = 2.20
+BracedPolearmFavor       = 1.60
+TwoHandedCrushDistance   = 2.2
+WeaponChoiceScanRadius   = 12
+AssertiveWeaponSwitch    = false
+WeaponSwitchCooldown     = 6
+
+# --------------------------------------- feature 9: fear, and the gap between lines
+# The best-documented thing about pre-modern melee and the thing games get most wrong:
+# lines did not simply collide. They closed to weapon distance and STOPPED, and the
+# fighting happened in short violent surges by a minority. (Ardant du Picq.)
+#
+# Driven by the game's OWN morale value (Agent.CommonAIComponent.Morale), corrected for
+# troop tier, local odds and the fatigue from feature 5. A man already within
+# CommittedContactDistance has made his decision, so fear no longer applies to him.
+#
+# SurgeShare is what stops this becoming "everyone is passive": that fraction of the
+# line is committed at any moment and fights normally, and the selection rotates every
+# 4 seconds. Steady troops exceed the fraction; levies fall short of it.
+CommittedContactDistance = 2.6
+MaxHesitationFactor      = 3.20
+MinAggressionFactor      = 0.35
+SurgeShare               = 0.30
+
+# ------------------------------------ feature 10: reading the man in front of you
+# Adjusts guard and counter-readiness to the opponent's WEAPON.
+#
+# MIND THE REAL SCOPE: this does NOT react to individual swings. The pass runs every
+# 0.1 s and a thrust resolves faster than that. What it sets is the DISPOSITION; the
+# per-swing timing is still the engine's, using the knobs feature 2 tunes.
+VersusSpearGuard          = 1.35
+VersusSpearCounter        = 1.50
+VersusShieldAggression    = 0.55
+VersusTwoHanderAggression = 1.25
+VersusTwoHanderCounter    = 1.40

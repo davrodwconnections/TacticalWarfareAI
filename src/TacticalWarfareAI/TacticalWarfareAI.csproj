@@ -1,0 +1,120 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      Bannerlord 1.4.x runs on .NET Framework (there is no runtimeconfig.json / hostfxr
+      next to Bannerlord.exe), so the module DLL must target net472.
+    -->
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>8.0</LangVersion>
+    <AssemblyName>TacticalWarfareAI</AssemblyName>
+    <RootNamespace>TacticalWarfareAI</RootNamespace>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>1.0.0</Version>
+    <!-- Never ship copies of the TaleWorlds/Harmony assemblies inside the module. -->
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <!--
+    Point this at YOUR Bannerlord install. Override on the command line with:
+      dotnet build -p:BannerlordGameDir="X:\path\to\Mount &amp; Blade II Bannerlord"
+    or set an environment variable BANNERLORD_GAME_DIR.
+  -->
+  <PropertyGroup>
+    <BannerlordGameDir Condition="'$(BannerlordGameDir)' == '' AND '$(BANNERLORD_GAME_DIR)' != ''">$(BANNERLORD_GAME_DIR)</BannerlordGameDir>
+    <BannerlordGameDir Condition="'$(BannerlordGameDir)' == ''">D:\SteamLibrary\steamapps\common\Mount &amp; Blade II Bannerlord</BannerlordGameDir>
+    <GameBinDir>$(BannerlordGameDir)\bin\Win64_Shipping_Client</GameBinDir>
+    <HarmonyBinDir>$(BannerlordGameDir)\Modules\Bannerlord.Harmony\bin\Win64_Shipping_Client</HarmonyBinDir>
+    <McmBinDir>$(BannerlordGameDir)\Modules\Bannerlord.MBOptionScreen\bin\Win64_Shipping_Client</McmBinDir>
+    <ModuleName>TacticalWarfareAI</ModuleName>
+
+    <!--
+      Builds stage into the project's own folder, NOT into the game. "Modulo-listo\
+      TacticalWarfareAI" ends up being byte-for-byte what Bannerlord expects under Modules\,
+      so testing is a plain folder copy and the game keeps whatever version is already
+      installed until you decide to replace it.
+
+      To push straight into the game instead (one-off):
+        dotnet build -c Release -p:DeployToGame=true
+    -->
+    <StagingDir>$(MSBuildProjectDirectory)\..\..\Modulo-listo\$(ModuleName)</StagingDir>
+    <DeployDir Condition="'$(DeployToGame)' == 'true'">$(BannerlordGameDir)\Modules\$(ModuleName)</DeployDir>
+    <DeployDir Condition="'$(DeployToGame)' != 'true'">$(StagingDir)</DeployDir>
+  </PropertyGroup>
+
+  <Target Name="VerifyGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameBinDir)\TaleWorlds.MountAndBlade.dll')"
+           Text="Could not find TaleWorlds.MountAndBlade.dll under '$(GameBinDir)'. Set BannerlordGameDir to your Bannerlord install folder." />
+    <Error Condition="!Exists('$(HarmonyBinDir)\0Harmony.dll')"
+           Text="Could not find 0Harmony.dll under '$(HarmonyBinDir)'. Install the 'Harmony' module (Bannerlord.Harmony) first." />
+  </Target>
+
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(HarmonyBinDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Compile-time only: at runtime MCM is optional (see McmIntegration). -->
+    <Reference Include="MCMv5">
+      <HintPath>$(McmBinDir)\MCMv5.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.Core">
+      <HintPath>$(GameBinDir)\TaleWorlds.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.DotNet">
+      <HintPath>$(GameBinDir)\TaleWorlds.DotNet.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.Engine">
+      <HintPath>$(GameBinDir)\TaleWorlds.Engine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.InputSystem">
+      <HintPath>$(GameBinDir)\TaleWorlds.InputSystem.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.Library">
+      <HintPath>$(GameBinDir)\TaleWorlds.Library.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.Localization">
+      <HintPath>$(GameBinDir)\TaleWorlds.Localization.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.MountAndBlade">
+      <HintPath>$(GameBinDir)\TaleWorlds.MountAndBlade.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TaleWorlds.ObjectSystem">
+      <HintPath>$(GameBinDir)\TaleWorlds.ObjectSystem.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Assembles a ready-to-copy module folder. Target renamed from DeployToGame because it
+       no longer touches the game unless -p:DeployToGame=true says so. -->
+  <Target Name="StageModule" AfterTargets="Build" Condition="'$(SkipDeploy)' != 'true'">
+    <MakeDir Directories="$(DeployDir)\bin\Win64_Shipping_Client" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DeployDir)\bin\Win64_Shipping_Client" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).pdb"
+          DestinationFolder="$(DeployDir)\bin\Win64_Shipping_Client"
+          Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\SubModule.xml" DestinationFolder="$(DeployDir)" />
+    <ItemGroup>
+      <ModuleDataFiles Include="$(MSBuildProjectDirectory)\..\..\ModuleData\**\*" />
+    </ItemGroup>
+    <!-- SkipUnchangedFiles so a config the player edited in the game folder is not clobbered on every rebuild. -->
+    <Copy SourceFiles="@(ModuleDataFiles)"
+          DestinationFiles="@(ModuleDataFiles->'$(DeployDir)\ModuleData\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="[TacticalWarfareAI] Module staged at $(DeployDir)" />
+  </Target>
+
+</Project>
