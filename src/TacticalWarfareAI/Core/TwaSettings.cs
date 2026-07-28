@@ -27,6 +27,9 @@ namespace TacticalWarfareAI.Core
         public static bool EnableWeaponChoice          = true;   // feature 8
         public static bool EnableCombatHesitation      = true;   // feature 9
         public static bool EnableOpponentReading       = true;   // feature 10
+        public static bool EnableMoraleShock           = true;   // feature 11
+        public static bool EnableCavalryCycle          = true;   // feature 12
+        public static bool EnableAntiCavalrySpear      = true;   // feature 13
         public static bool VerboseLogging              = false;
 
         // ------------------------------------------------------- performance budgets
@@ -251,6 +254,78 @@ namespace TacticalWarfareAI.Core
         /// <summary>Counter-readiness multiplier against an unshielded two-hander.</summary>
         public static float VersusTwoHanderCounter = 1.40f;
 
+        // ------------------------------------ feature 11: morale and line breaking
+        /// <summary>Morale lost by a man standing right where a comrade fell (scaled down with distance).</summary>
+        public static float CasualtyMoraleHit = 3.5f;
+
+        /// <summary>Radius (m) within which a death is felt at all.</summary>
+        public static float CasualtyShockRadius = 9f;
+
+        /// <summary>Morale lost by the WHOLE formation when its captain falls.</summary>
+        public static float CaptainLossMoraleHit = 14f;
+
+        /// <summary>Sub-switch: being taken in flank or rear drains morale.</summary>
+        public static bool EnableFlankShock = true;
+
+        /// <summary>Morale drained per second while an enemy formation sits off the flank or rear.</summary>
+        public static float FlankMoraleDrain = 4f;
+
+        /// <summary>Radius (m) within which an enemy formation counts as a flanking threat.</summary>
+        public static float FlankShockRadius = 45f;
+
+        /// <summary>Cosine below which a bearing counts as flank/rear. 0.35 ~ outside a 70-degree frontal cone.</summary>
+        public static float FlankCosineThreshold = 0.35f;
+
+        /// <summary>Sub-switch: a living captain nearby steadies his men.</summary>
+        public static bool EnableCaptainSteadying = true;
+
+        /// <summary>Morale restored per second to a man near his own captain.</summary>
+        public static float CaptainSteadyRate = 3f;
+
+        /// <summary>Radius (m) of the captain's steadying presence.</summary>
+        public static float CaptainSteadyRadius = 15f;
+
+        // ------------------------------------------- feature 12: cavalry charge cycle
+        /// <summary>Below this average speed (m/s) while in contact, the charge has spent itself.</summary>
+        public static float SpentChargeSpeed = 2.2f;
+
+        /// <summary>Distance (m) to the nearest enemy formation that counts as being in contact.</summary>
+        public static float CavalryContactDistance = 12f;
+
+        /// <summary>Seconds after a charge starts before it may be judged spent.</summary>
+        public static float ChargeGracePeriod = 6f;
+
+        /// <summary>How far back (m) the squadron rides to re-form.</summary>
+        public static float WithdrawDistance = 70f;
+
+        /// <summary>Distance (m) from the rally point that counts as having arrived.</summary>
+        public static float RallyArrivalTolerance = 18f;
+
+        /// <summary>Seconds spent re-forming before charging again.</summary>
+        public static float RallySeconds = 4f;
+
+        /// <summary>Give up on reaching the rally point after this many seconds and re-form anyway.</summary>
+        public static float MaxWithdrawSeconds = 20f;
+
+        /// <summary>Local enemy/ally power ratio below which this is a pursuit, not a stalled charge. Never interrupt a pursuit.</summary>
+        public static float PursuitPowerRatio = 0.45f;
+
+        // ------------------------------------------- feature 13: the spear vs the horse
+        /// <summary>Polearm preference against a mounted enemy. High = the spear stays out, always.</summary>
+        public static float AntiCavalryPolearmFavor = 2.50f;
+
+        /// <summary>Sidearm preference against a mounted enemy. Low = do not draw the sword at a horse.</summary>
+        public static float AntiCavalrySidearmFavor = 0.30f;
+
+        /// <summary>Movement-delay factor for a braced spearman. High = planted, which is what bracing needs.</summary>
+        public static float BraceStandFirmFactor = 4.0f;
+
+        /// <summary>Attack-chance multiplier while set against a charge: hold the point, do not chase.</summary>
+        public static float BraceAggressionFactor = 0.45f;
+
+        /// <summary>Guard multiplier while set against a charge.</summary>
+        public static float BraceGuardFactor = 1.25f;
+
         // ------------------------------------------------------------------ loading
         public static void Load(string moduleDataDirectory)
         {
@@ -298,6 +373,9 @@ namespace TacticalWarfareAI.Core
                 case "EnableWeaponChoice":          EnableWeaponChoice          = ParseBool(value, EnableWeaponChoice); break;
                 case "EnableCombatHesitation":      EnableCombatHesitation      = ParseBool(value, EnableCombatHesitation); break;
                 case "EnableOpponentReading":       EnableOpponentReading       = ParseBool(value, EnableOpponentReading); break;
+                case "EnableMoraleShock":           EnableMoraleShock           = ParseBool(value, EnableMoraleShock); break;
+                case "EnableCavalryCycle":          EnableCavalryCycle          = ParseBool(value, EnableCavalryCycle); break;
+                case "EnableAntiCavalrySpear":      EnableAntiCavalrySpear      = ParseBool(value, EnableAntiCavalrySpear); break;
                 case "VerboseLogging":              VerboseLogging              = ParseBool(value, VerboseLogging); break;
 
                 case "AgentPassInterval":       AgentPassInterval       = ParseFloat(value, AgentPassInterval); break;
@@ -325,6 +403,32 @@ namespace TacticalWarfareAI.Core
                 case "ReferenceWeaponReach": ReferenceWeaponReach = ParseFloat(value, ReferenceWeaponReach); break;
                 case "MinSpacingFactor":     MinSpacingFactor     = ParseFloat(value, MinSpacingFactor); break;
                 case "MaxSpacingFactor":     MaxSpacingFactor     = ParseFloat(value, MaxSpacingFactor); break;
+                case "CasualtyMoraleHit":       CasualtyMoraleHit       = ParseFloat(value, CasualtyMoraleHit); break;
+                case "CasualtyShockRadius":     CasualtyShockRadius     = ParseFloat(value, CasualtyShockRadius); break;
+                case "CaptainLossMoraleHit":    CaptainLossMoraleHit    = ParseFloat(value, CaptainLossMoraleHit); break;
+                case "EnableFlankShock":        EnableFlankShock        = ParseBool(value, EnableFlankShock); break;
+                case "FlankMoraleDrain":        FlankMoraleDrain        = ParseFloat(value, FlankMoraleDrain); break;
+                case "FlankShockRadius":        FlankShockRadius        = ParseFloat(value, FlankShockRadius); break;
+                case "FlankCosineThreshold":    FlankCosineThreshold    = ParseFloat(value, FlankCosineThreshold); break;
+                case "EnableCaptainSteadying":  EnableCaptainSteadying  = ParseBool(value, EnableCaptainSteadying); break;
+                case "CaptainSteadyRate":       CaptainSteadyRate       = ParseFloat(value, CaptainSteadyRate); break;
+                case "CaptainSteadyRadius":     CaptainSteadyRadius     = ParseFloat(value, CaptainSteadyRadius); break;
+
+                case "SpentChargeSpeed":        SpentChargeSpeed        = ParseFloat(value, SpentChargeSpeed); break;
+                case "CavalryContactDistance":  CavalryContactDistance  = ParseFloat(value, CavalryContactDistance); break;
+                case "ChargeGracePeriod":       ChargeGracePeriod       = ParseFloat(value, ChargeGracePeriod); break;
+                case "WithdrawDistance":        WithdrawDistance        = ParseFloat(value, WithdrawDistance); break;
+                case "RallyArrivalTolerance":   RallyArrivalTolerance   = ParseFloat(value, RallyArrivalTolerance); break;
+                case "RallySeconds":            RallySeconds            = ParseFloat(value, RallySeconds); break;
+                case "MaxWithdrawSeconds":      MaxWithdrawSeconds      = ParseFloat(value, MaxWithdrawSeconds); break;
+                case "PursuitPowerRatio":       PursuitPowerRatio       = ParseFloat(value, PursuitPowerRatio); break;
+
+                case "AntiCavalryPolearmFavor": AntiCavalryPolearmFavor = ParseFloat(value, AntiCavalryPolearmFavor); break;
+                case "AntiCavalrySidearmFavor": AntiCavalrySidearmFavor = ParseFloat(value, AntiCavalrySidearmFavor); break;
+                case "BraceStandFirmFactor":    BraceStandFirmFactor    = ParseFloat(value, BraceStandFirmFactor); break;
+                case "BraceAggressionFactor":   BraceAggressionFactor   = ParseFloat(value, BraceAggressionFactor); break;
+                case "BraceGuardFactor":        BraceGuardFactor        = ParseFloat(value, BraceGuardFactor); break;
+
                 case "CommittedContactDistance":  CommittedContactDistance  = ParseFloat(value, CommittedContactDistance); break;
                 case "MaxHesitationFactor":       MaxHesitationFactor       = ParseFloat(value, MaxHesitationFactor); break;
                 case "MinAggressionFactor":       MinAggressionFactor       = ParseFloat(value, MinAggressionFactor); break;

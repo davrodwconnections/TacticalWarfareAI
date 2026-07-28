@@ -700,10 +700,247 @@ namespace TacticalWarfareAI.Core
             set => TwaSettings.VersusTwoHanderCounter = value;
         }
 
+        // ------------------------------------------------------------ 11. morale
+        [SettingPropertyBool("Enable Morale Shock", Order = 0, RequireRestart = false,
+            HintText = "Battles are decided when a side runs, not when it dies. Deaths nearby, a fallen captain and enemies on the flank drain morale; a living captain steadies. Feeds the game's own morale so a break still looks vanilla.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public bool EnableMoraleShock
+        {
+            get => TwaSettings.EnableMoraleShock;
+            set => TwaSettings.EnableMoraleShock = value;
+        }
+
+        [SettingPropertyFloatingInteger("Casualty Morale Hit", 0f, 20f, "0.0", Order = 1, RequireRestart = false,
+            HintText = "Morale lost by a man standing right where a comrade fell, fading with distance. Default 3.5.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float CasualtyMoraleHit
+        {
+            get => TwaSettings.CasualtyMoraleHit;
+            set => TwaSettings.CasualtyMoraleHit = value;
+        }
+
+        [SettingPropertyFloatingInteger("Casualty Shock Radius", 2f, 30f, "0", Order = 2, RequireRestart = false,
+            HintText = "Radius (m) within which a death is felt at all. Default 9.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float CasualtyShockRadius
+        {
+            get => TwaSettings.CasualtyShockRadius;
+            set => TwaSettings.CasualtyShockRadius = value;
+        }
+
+        [SettingPropertyFloatingInteger("Captain Loss Morale Hit", 0f, 60f, "0", Order = 3, RequireRestart = false,
+            HintText = "Morale lost by the WHOLE formation when its captain falls. Default 14.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float CaptainLossMoraleHit
+        {
+            get => TwaSettings.CaptainLossMoraleHit;
+            set => TwaSettings.CaptainLossMoraleHit = value;
+        }
+
+        [SettingPropertyBool("Enable Flank Shock", Order = 4, RequireRestart = false,
+            HintText = "Enemies arriving on the flank or rear drain morale. Historically this, not frontal pressure, is what broke formations.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public bool EnableFlankShock
+        {
+            get => TwaSettings.EnableFlankShock;
+            set => TwaSettings.EnableFlankShock = value;
+        }
+
+        [SettingPropertyFloatingInteger("Flank Morale Drain", 0f, 25f, "0.0", Order = 5, RequireRestart = false,
+            HintText = "Morale drained per second while an enemy formation sits off the flank or rear. Default 4.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float FlankMoraleDrain
+        {
+            get => TwaSettings.FlankMoraleDrain;
+            set => TwaSettings.FlankMoraleDrain = value;
+        }
+
+        [SettingPropertyFloatingInteger("Flank Shock Radius", 10f, 150f, "0", Order = 6, RequireRestart = false,
+            HintText = "Radius (m) within which an enemy formation counts as a flanking threat. Default 45.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float FlankShockRadius
+        {
+            get => TwaSettings.FlankShockRadius;
+            set => TwaSettings.FlankShockRadius = value;
+        }
+
+        [SettingPropertyFloatingInteger("Flank Cosine Threshold", 0f, 0.9f, "0.00", Order = 7, RequireRestart = false,
+            HintText = "How far off the front counts as a flank. 0.35 is roughly outside a 70-degree frontal cone; higher = more paranoid. Default 0.35.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float FlankCosineThreshold
+        {
+            get => TwaSettings.FlankCosineThreshold;
+            set => TwaSettings.FlankCosineThreshold = value;
+        }
+
+        [SettingPropertyBool("Enable Captain Steadying", Order = 8, RequireRestart = false,
+            HintText = "A living captain holds his men together. This is the counterweight that stops every formation eventually routing.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public bool EnableCaptainSteadying
+        {
+            get => TwaSettings.EnableCaptainSteadying;
+            set => TwaSettings.EnableCaptainSteadying = value;
+        }
+
+        [SettingPropertyFloatingInteger("Captain Steady Rate", 0f, 20f, "0.0", Order = 9, RequireRestart = false,
+            HintText = "Morale restored per second to a man near his own captain. Default 3.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float CaptainSteadyRate
+        {
+            get => TwaSettings.CaptainSteadyRate;
+            set => TwaSettings.CaptainSteadyRate = value;
+        }
+
+        [SettingPropertyFloatingInteger("Captain Steady Radius", 3f, 60f, "0", Order = 10, RequireRestart = false,
+            HintText = "Radius (m) of the captain's steadying presence. Default 15.")]
+        [SettingPropertyGroup("11. Morale", GroupOrder = 11)]
+        public float CaptainSteadyRadius
+        {
+            get => TwaSettings.CaptainSteadyRadius;
+            set => TwaSettings.CaptainSteadyRadius = value;
+        }
+
+        // ------------------------------------------------------------ 12. cavalry cycle
+        [SettingPropertyBool("Enable Cavalry Charge Cycle", Order = 0, RequireRestart = false,
+            HintText = "Cavalry charges, rides clear once the momentum is gone, re-forms and charges again — instead of bogging down in the melee and being dragged off its horses. A pursuit is never interrupted.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public bool EnableCavalryCycle
+        {
+            get => TwaSettings.EnableCavalryCycle;
+            set => TwaSettings.EnableCavalryCycle = value;
+        }
+
+        [SettingPropertyFloatingInteger("Spent Charge Speed", 0.5f, 8f, "0.0", Order = 1, RequireRestart = false,
+            HintText = "Below this average speed (m/s) while in contact, the charge has spent itself and it is time to ride clear. Default 2.2.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float SpentChargeSpeed
+        {
+            get => TwaSettings.SpentChargeSpeed;
+            set => TwaSettings.SpentChargeSpeed = value;
+        }
+
+        [SettingPropertyFloatingInteger("Cavalry Contact Distance", 3f, 40f, "0", Order = 2, RequireRestart = false,
+            HintText = "Distance (m) to the nearest enemy formation that counts as being in contact. Default 12.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float CavalryContactDistance
+        {
+            get => TwaSettings.CavalryContactDistance;
+            set => TwaSettings.CavalryContactDistance = value;
+        }
+
+        [SettingPropertyFloatingInteger("Charge Grace Period", 1f, 30f, "0", Order = 3, RequireRestart = false,
+            HintText = "Seconds after a charge starts before it may be judged spent. Stops a charge being pulled out while it is still cutting through. Default 6.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float ChargeGracePeriod
+        {
+            get => TwaSettings.ChargeGracePeriod;
+            set => TwaSettings.ChargeGracePeriod = value;
+        }
+
+        [SettingPropertyFloatingInteger("Withdraw Distance", 20f, 200f, "0", Order = 4, RequireRestart = false,
+            HintText = "How far back (m) the squadron rides to re-form. Default 70.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float WithdrawDistance
+        {
+            get => TwaSettings.WithdrawDistance;
+            set => TwaSettings.WithdrawDistance = value;
+        }
+
+        [SettingPropertyFloatingInteger("Rally Arrival Tolerance", 5f, 50f, "0", Order = 5, RequireRestart = false,
+            HintText = "Distance (m) from the rally point that counts as having arrived. Default 18.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float RallyArrivalTolerance
+        {
+            get => TwaSettings.RallyArrivalTolerance;
+            set => TwaSettings.RallyArrivalTolerance = value;
+        }
+
+        [SettingPropertyFloatingInteger("Rally Seconds", 0f, 20f, "0", Order = 6, RequireRestart = false,
+            HintText = "Seconds spent re-forming before charging again. Default 4.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float RallySeconds
+        {
+            get => TwaSettings.RallySeconds;
+            set => TwaSettings.RallySeconds = value;
+        }
+
+        [SettingPropertyFloatingInteger("Max Withdraw Seconds", 5f, 60f, "0", Order = 7, RequireRestart = false,
+            HintText = "Give up on reaching the rally point after this long and re-form anyway. Stops a blocked squadron riding forever. Default 20.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float MaxWithdrawSeconds
+        {
+            get => TwaSettings.MaxWithdrawSeconds;
+            set => TwaSettings.MaxWithdrawSeconds = value;
+        }
+
+        [SettingPropertyFloatingInteger("Pursuit Power Ratio", 0f, 1f, "0.00", Order = 8, RequireRestart = false,
+            HintText = "Local enemy/ally power below which this counts as a pursuit rather than a stalled charge — and a pursuit is never interrupted. Default 0.45.")]
+        [SettingPropertyGroup("12. Cavalry Cycle", GroupOrder = 12)]
+        public float PursuitPowerRatio
+        {
+            get => TwaSettings.PursuitPowerRatio;
+            set => TwaSettings.PursuitPowerRatio = value;
+        }
+
+        // ------------------------------------------------------------ 13. spear vs horse
+        [SettingPropertyBool("Enable Anti-Cavalry Spear", Order = 0, RequireRestart = false,
+            HintText = "Against a rider the spear stays out at every distance and the man plants himself. NOTE: bracing itself cannot be commanded — the engine owns it. This stops the mod preventing a brace and holds the posture that allows one.")]
+        [SettingPropertyGroup("13. Spear vs Horse", GroupOrder = 13)]
+        public bool EnableAntiCavalrySpear
+        {
+            get => TwaSettings.EnableAntiCavalrySpear;
+            set => TwaSettings.EnableAntiCavalrySpear = value;
+        }
+
+        [SettingPropertyFloatingInteger("Anti-Cavalry Polearm Favor", 1f, 5f, "0.00", Order = 1, RequireRestart = false,
+            HintText = "How strongly the spear is kept in hand against a mounted enemy. Default 2.50.")]
+        [SettingPropertyGroup("13. Spear vs Horse", GroupOrder = 13)]
+        public float AntiCavalryPolearmFavor
+        {
+            get => TwaSettings.AntiCavalryPolearmFavor;
+            set => TwaSettings.AntiCavalryPolearmFavor = value;
+        }
+
+        [SettingPropertyFloatingInteger("Anti-Cavalry Sidearm Favor", 0f, 1f, "0.00", Order = 2, RequireRestart = false,
+            HintText = "How much the sword is still wanted against a horse. Low = do not draw it. Default 0.30.")]
+        [SettingPropertyGroup("13. Spear vs Horse", GroupOrder = 13)]
+        public float AntiCavalrySidearmFavor
+        {
+            get => TwaSettings.AntiCavalrySidearmFavor;
+            set => TwaSettings.AntiCavalrySidearmFavor = value;
+        }
+
+        [SettingPropertyFloatingInteger("Brace Stand Firm Factor", 1f, 10f, "0.0", Order = 3, RequireRestart = false,
+            HintText = "How planted the spearman stands against a charge. Standing still is the whole technique, and it is what the engine needs before it will brace him. Default 4.0.")]
+        [SettingPropertyGroup("13. Spear vs Horse", GroupOrder = 13)]
+        public float BraceStandFirmFactor
+        {
+            get => TwaSettings.BraceStandFirmFactor;
+            set => TwaSettings.BraceStandFirmFactor = value;
+        }
+
+        [SettingPropertyFloatingInteger("Brace Aggression Factor", 0.1f, 1.5f, "0.00", Order = 4, RequireRestart = false,
+            HintText = "How much he still swings while set against a charge. Low = holds the point and lets the rider come onto it. Default 0.45.")]
+        [SettingPropertyGroup("13. Spear vs Horse", GroupOrder = 13)]
+        public float BraceAggressionFactor
+        {
+            get => TwaSettings.BraceAggressionFactor;
+            set => TwaSettings.BraceAggressionFactor = value;
+        }
+
+        [SettingPropertyFloatingInteger("Brace Guard Factor", 0.5f, 3f, "0.00", Order = 5, RequireRestart = false,
+            HintText = "Guard multiplier while set against a charge. Default 1.25.")]
+        [SettingPropertyGroup("13. Spear vs Horse", GroupOrder = 13)]
+        public float BraceGuardFactor
+        {
+            get => TwaSettings.BraceGuardFactor;
+            set => TwaSettings.BraceGuardFactor = value;
+        }
+
         // ------------------------------------------------------------ performance
         [SettingPropertyFloatingInteger("Agent Pass Interval", 0.03f, 1f, "0.00", Order = 0, RequireRestart = false,
             HintText = "Seconds between agent passes (targeting + spacing + fatigue refreshes). Lower = snappier, costlier. Default 0.10.")]
-        [SettingPropertyGroup("10. Performance", GroupOrder = 10)]
+        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
         public float AgentPassInterval
         {
             get => TwaSettings.AgentPassInterval;
@@ -712,7 +949,7 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyInteger("Agents Per Pass", 16, 256, "0", Order = 1, RequireRestart = false,
             HintText = "Agents examined per pass. Higher = costlier. Default 64.")]
-        [SettingPropertyGroup("10. Performance", GroupOrder = 10)]
+        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
         public int AgentsPerPass
         {
             get => TwaSettings.AgentsPerPass;
@@ -721,7 +958,7 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyFloatingInteger("Formation Pass Interval", 0.25f, 3f, "0.00", Order = 2, RequireRestart = false,
             HintText = "Seconds between commander re-decisions. Default 0.75.")]
-        [SettingPropertyGroup("10. Performance", GroupOrder = 10)]
+        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
         public float FormationPassInterval
         {
             get => TwaSettings.FormationPassInterval;
@@ -730,7 +967,7 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyInteger("Stat Refreshes Per Pass", 2, 64, "0", Order = 3, RequireRestart = false,
             HintText = "Budget of Agent.UpdateAgentProperties() calls per pass — the expensive one, shared by spacing and fatigue. Default 12.")]
-        [SettingPropertyGroup("10. Performance", GroupOrder = 10)]
+        [SettingPropertyGroup("13. Performance", GroupOrder = 13)]
         public int StatRefreshesPerPass
         {
             get => TwaSettings.StatRefreshesPerPass;
@@ -740,7 +977,7 @@ namespace TacticalWarfareAI.Core
         // ------------------------------------------------------------ debug
         [SettingPropertyBool("Verbose Logging", Order = 0, RequireRestart = false,
             HintText = "Writes per-decision DEBUG lines to Documents\\Mount and Blade II Bannerlord\\Logs\\TacticalWarfareAI.log.")]
-        [SettingPropertyGroup("11. Debug", GroupOrder = 11)]
+        [SettingPropertyGroup("14. Debug", GroupOrder = 14)]
         public bool VerboseLogging
         {
             get => TwaSettings.VerboseLogging;

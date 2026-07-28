@@ -11,13 +11,13 @@ who are afraid, who carry a sidearm for a reason, and who use the ground.
 
 ---
 
-## Status — v1.0.0, NO BUGS CHECKED
+## Status — v1.1.0, NO BUGS CHECKED
 
 This is a snapshot for safekeeping, not a tested release.
 
 * **Features 1–5 have been confirmed alive in a real battle** — the log's `pass stats`
   counters moved and no errors were raised. See *Test logs* at the bottom.
-* **Features 6–10 have never run in a battle.** They compile and they survived a code
+* **Features 6–13 have never run in a battle.** They compile and they survived a code
   review, and that is all that is known about them.
 * Every feature has its own switch in `ModuleData/tactical_warfare_ai.txt` (and in the
   in-game menu) plus its own counter in the log heartbeat, so a misbehaving one can be
@@ -39,6 +39,9 @@ This is a snapshot for safekeeping, not a tested release.
 | 8 | **Weapon choice** — a spear is the best weapon on the field until the enemy is inside the point, and then it is a stick: draw the sidearm. Keep the point out while holding a braced line | **no** | `Weapons/WeaponChoiceController.cs` |
 | 9 | **Fear, and the gap between the lines** — lines close to weapon distance and hover; the fighting happens in short surges by a rotating committed minority. Driven by the game's own morale value plus tier, local odds and exhaustion | **no** | `Combat/MeleeIntentController.cs` |
 | 10 | **Reading the opponent** — guard and counter-readiness adapt to the weapon in front of you: cover against a spear, work the angle against a shield, press an unshielded two-hander | **no** | `Combat/MeleeIntentController.cs` |
+| 11 | **Morale, and the moment a line breaks** — deaths nearby, a fallen captain and enemies on the flank drain morale; a living captain steadies. Battles end when a side runs, not when it dies | **no** | `Combat/MoraleController.cs` |
+| 12 | **Cavalry that does not stand and die** — charge, ride clear once the momentum is gone, re-form, charge again. A pursuit is never interrupted | **no** | `Tactics/CavalryCycleController.cs` |
+| 13 | **The spear against the horse** — against a rider the spear stays out at every distance and the man plants himself, which is what the engine needs before it will brace him | **no** | `Combat/MeleeIntentController.cs`, `Weapons/WeaponChoiceController.cs` |
 
 ---
 
@@ -58,7 +61,7 @@ The base declaration is abstract, so the patch is applied to every **loaded conc
 implementation** — on a plain install that is the custom-battle, multiplayer and sandbox
 models, plus any third-party model such as RBM's. See `Core/HarmonyTargets.cs`.
 
-Features 2, 4 (weapon reach), 8, 9 and 10 all land here.
+Features 2, 4 (weapon reach), 8, 9, 10 and 13 all land here.
 
 ### 2. `TaleWorlds.MountAndBlade.TacticComponent.TickOccasionally()`
 
@@ -68,7 +71,18 @@ orders for the beat — our orders land on top without suppressing the base deci
 the base body **and** every loaded override (16 on a plain install: `TacticCharge`,
 `TacticFullScaleAttack`, `TacticDefensiveLine`, the siege tactics, and so on).
 
-Features 1, 6 and 7 all land here.
+Features 1, 6, 7, 11 (its flank/captain half) and 12 all land here.
+
+Order matters inside the postfix: **feature 12 runs first**, because it decides whether a
+squadron is riding clear this beat, and feature 1's pincer then asks it (`OwnsMovement`) before
+issuing a movement order of its own. Two controllers aiming the same cavalry on the same beat
+is how you get squadrons that jitter in place.
+
+### 3. No third patch: the casualty hook is an override, not a patch
+
+Feature 11's death shock rides on `MissionBehavior.OnAgentRemoved`, which the mission logic
+already overrides. It runs *before* the per-agent cleanup, while the fallen agent still has a
+position, a team and a formation to locate the shock with.
 
 ### Why there is also a Prefix
 
@@ -115,7 +129,7 @@ The store is split into three **groups**, each with exactly one owning controlle
 |---|---|---|
 | spacing | `SpacingController` (4) | side-step bias, standoff bias |
 | weapon | `WeaponChoiceController` (8) | polearm favour, melee favour |
-| intent | `MeleeIntentController` (9, 10) | hesitation, aggression, guard, counter |
+| intent | `MeleeIntentController` (9, 10, 13) | hesitation, aggression, guard, counter |
 
 **A controller must never write another group's fields.** This is not stylistic: the store
 originally exposed a single whole-struct `Set()`, and the moment a second controller started
@@ -153,8 +167,25 @@ of the 1000+ agents. Not worth the frame time.
 
 ## Honest caveats
 
-* **Features 6–10 have never been in a battle.** Compiling and passing review is not evidence
+* **Features 6–13 have never been in a battle.** Compiling and passing review is not evidence
   that they do anything. Treat their described behaviour as intent, not as fact.
+* **Bracing a spear cannot be commanded, and feature 13 does not claim to.** `CanPerformBrace()`
+  is read-only, the flag behind it is engine-private, `PreferBracerUnitsOnFront` is a private
+  predicate the engine already applies itself, and the schiltron arrangements exist as classes
+  but are not reachable through `ArrangementOrder` (the enum has eight entries and none of them
+  is a schiltron). So bracing stays the engine's decision. What feature 13 does is stop this mod
+  from *preventing* one — feature 8 as first written had a spearman drop his spear for a sword
+  when a rider closed inside the point, which is backwards against cavalry and guaranteed the
+  engine would never brace him — and hold the man in the posture that allows one.
+* **Feature 11 never calls `Panic()` or `Retreat()`.** It moves the engine's own morale value
+  and lets the engine's thresholds decide who breaks and when. A rout produced this way is
+  therefore indistinguishable from a vanilla rout, and any other mod reading morale still sees
+  a coherent number. The flip side is that its effect is indirect: if the engine's thresholds
+  are generous, a lot of morale drain may produce no visible break at all.
+* **Feature 12 judges a charge by speed, not by a timer.** In contact and below
+  `SpentChargeSpeed` means the momentum is gone. A timer would pull a charge out while it was
+  still cutting through. A pursuit — local enemy power far below ally power — is never
+  interrupted, because riding down a broken enemy is what cavalry is for.
 * **"Feints" are emergent, not a hidden flag.** Bannerlord has no explicit feint action for bots.
   What reads as a feint is `AIHoldingReadyMaxDuration` (winding up and holding), the
   `AiDecideOnAttackContinue*` pair (aborting into a follow-up) and a near-zero
@@ -261,7 +292,7 @@ after the original.
 Two interchangeable ways, same values:
 
 * **`ModuleData\tactical_warfare_ai.txt`** — plain `key = value`, read at game start.
-* **In-game:** *Options → Mod Options → Tactical Warfare AI*, when MCM is installed. Eleven
+* **In-game:** *Options → Mod Options → Tactical Warfare AI*, when MCM is installed. Fourteen
   groups, one per feature plus performance and debug, every setting with a tooltip.
 
 The menu properties are proxies straight onto the same variables the text file writes — there is
@@ -293,7 +324,10 @@ was last saved in the menu over it. Without MCM the text file is simply authorit
 | `weaponBias`, `weaponSwitches` | 8 — weapon choice |
 | `hesitating`, `surging` | 9 — fear |
 | `reading` | 10 — opponent reading |
-| `intentRefreshes` | 9 + 10 combined |
+| `intentRefreshes` | 9, 10 and 13 combined |
+| `moraleShocks`, `captainLosses`, `flanked`, `steadied` | 11 — morale |
+| `cavWithdrawals`, `cavRecharges` | 12 — cavalry cycle |
+| `spearsHeld`, `bracing` | 13 — spear vs horse |
 
 6. If anything misbehaves, each patch **disarms itself after 10 consecutive exceptions** and logs
    the reason rather than spamming a broken game. Check the log first.

@@ -216,6 +216,11 @@ namespace TacticalWarfareAI.Tactics
         {
             if (!TwaSettings.EnablePincer) return;
 
+            // FEATURE 12 owns this squadron's movement while it is riding clear or re-forming.
+            // Aiming a pincer at a formation that is mid-withdrawal would have two controllers
+            // issuing contradictory move orders on the same beat.
+            if (CavalryCycleController.OwnsMovement(f)) return;
+
             Formation target = ChooseCavalryTarget(f);
             if (target == null)
             {

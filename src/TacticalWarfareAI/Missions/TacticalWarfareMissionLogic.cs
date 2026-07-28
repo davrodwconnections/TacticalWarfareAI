@@ -104,6 +104,8 @@ namespace TacticalWarfareAI.Missions
             FormationReactionController.Reset();
             PositioningController.Reset();
             FireDisciplineController.Reset();
+            MoraleController.Reset();
+            CavalryCycleController.Reset();
             _weaponChoice.Reset();
             _meleeIntent.Reset();
 
@@ -135,7 +137,8 @@ namespace TacticalWarfareAI.Missions
                 !TwaSettings.EnableCombatFatigue &&
                 !TwaSettings.EnableWeaponChoice &&
                 !TwaSettings.EnableCombatHesitation &&
-                !TwaSettings.EnableOpponentReading) return;
+                !TwaSettings.EnableOpponentReading &&
+                !TwaSettings.EnableAntiCavalrySpear) return;
 
             _passTimer += dt;
             _statsTimer += dt;
@@ -153,12 +156,27 @@ namespace TacticalWarfareAI.Missions
                 FireDisciplineController.TakeCounters(out holdOrders, out focusSwitches);
                 string fireDiscipline = " holdFire=" + holdOrders + " focusSwitches=" + focusSwitches;
 
-                int hesitating, surging, reading;
-                _meleeIntent.TakeCounters(out hesitating, out surging, out reading);
+                int hesitating, surging, reading, bracing;
+                _meleeIntent.TakeCounters(out hesitating, out surging, out reading, out bracing);
                 string intent = " intentRefreshes=" + _intentRefreshes +
                                 " hesitating=" + hesitating +
                                 " surging=" + surging +
-                                " reading=" + reading;
+                                " reading=" + reading +
+                                " bracing=" + bracing;
+
+                int shocks, captainLosses, flanked, steadied;
+                MoraleController.TakeCounters(out shocks, out captainLosses, out flanked, out steadied);
+                string morale = " moraleShocks=" + shocks +
+                                " captainLosses=" + captainLosses +
+                                " flanked=" + flanked +
+                                " steadied=" + steadied;
+
+                int withdrawals, recharges;
+                CavalryCycleController.TakeCounters(out withdrawals, out recharges);
+                string cavalry = " cavWithdrawals=" + withdrawals + " cavRecharges=" + recharges;
+
+                int switches, spearsHeld;
+                _weaponChoice.TakeCounters(out switches, out spearsHeld);
                 TwaLog.Info("pass stats: agents=" + mission.Agents.Count +
                             " examined=" + _agentsSeen +
                             " targetOverrides=" + _targetOverrides +
@@ -170,8 +188,9 @@ namespace TacticalWarfareAI.Missions
                             " posOrders=" + PositioningController.TakeOrdersIssued() +
                             fireDiscipline +
                             " weaponBias=" + _weaponBiasChanges +
-                            " weaponSwitches=" + _weaponChoice.TakeSwitches() +
-                            intent);
+                            " weaponSwitches=" + switches +
+                            " spearsHeld=" + spearsHeld +
+                            intent + morale + cavalry);
                 _agentsSeen = 0;
                 _targetOverrides = 0;
                 _spacingRefreshes = 0;
@@ -379,6 +398,26 @@ namespace TacticalWarfareAI.Missions
         {
             base.OnAgentRemoved(affectedAgent, affectorAgent, agentState, blow);
             if (affectedAgent == null) return;
+
+            // FEATURE 11: the men standing around him just watched him go down. This runs
+            // BEFORE the cleanup below, while the fallen agent still has its position, team
+            // and formation — afterwards there is nothing left to locate the shock with.
+            //
+            // Killed and knocked-out both count: from the point of view of the man next to
+            // him, a comrade who drops is a comrade who drops.
+            if (TwaSettings.EnableMoraleShock &&
+                (agentState == AgentState.Killed || agentState == AgentState.Unconscious))
+            {
+                try
+                {
+                    MoraleController.OnCasualty(Mission, affectedAgent);
+                }
+                catch (Exception e)
+                {
+                    TwaLog.Error("Morale shock on casualty failed.", e);
+                }
+            }
+
             _targeting.OnAgentRemoved(affectedAgent);
             AgentTuningStore.Clear(affectedAgent.Index);
             FatigueStore.Clear(affectedAgent.Index);
@@ -415,6 +454,8 @@ namespace TacticalWarfareAI.Missions
             FormationReactionController.Reset();
             PositioningController.Reset();
             FireDisciplineController.Reset();
+            MoraleController.Reset();
+            CavalryCycleController.Reset();
             _started = false; // allow a clean re-init if this instance is ever reused
             TwaLog.Info("Mission logic detached.");
         }

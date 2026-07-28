@@ -39,19 +39,22 @@ namespace TacticalWarfareAI.Weapons
         private readonly MBList<Agent> _scratch = new MBList<Agent>();
 
         private int _switches;
+        private int _spearsHeld;
 
         public void Reset()
         {
             for (int i = 0; i < _nextSwitchAllowed.Length; i++) _nextSwitchAllowed[i] = 0f;
             _switches = 0;
+            _spearsHeld = 0;
         }
 
-        /// <summary>Read-and-reset counter for the heartbeat.</summary>
-        public int TakeSwitches()
+        /// <summary>Read-and-reset counters for the heartbeat.</summary>
+        public void TakeCounters(out int switches, out int spearsHeld)
         {
-            int n = _switches;
+            switches = _switches;
+            spearsHeld = _spearsHeld;
             _switches = 0;
-            return n;
+            _spearsHeld = 0;
         }
 
         /// <returns>true when this agent's weapon bias changed, i.e. a stat refresh is worth spending.</returns>
@@ -80,6 +83,34 @@ namespace TacticalWarfareAI.Weapons
             float meleeFavor = 1f;
 
             bool wantSidearm = false;
+
+            // FEATURE 13. A horse is the one case where "he is inside my point" is the WRONG
+            // conclusion. Against a rider the spear is the answer at every distance: it is
+            // what kills the horse, and dropping it also guarantees the engine will never
+            // brace this man, since bracing requires the polearm in hand. Without this check
+            // the mod would actively disarm its own spearmen in front of a charge.
+            bool facingCavalry = TwaSettings.EnableAntiCavalrySpear && enemy.HasMount;
+
+            if (holdingPolearm && facingCavalry)
+            {
+                float keepSpear = TwaSettings.AntiCavalryPolearmFavor;
+                float refuseSword = TwaSettings.AntiCavalrySidearmFavor;
+
+                bool needsWrite = !AgentTuningStore.WeaponMatches(agent.Index, keepSpear, refuseSword);
+                if (needsWrite)
+                {
+                    AgentTuningStore.SetWeapon(agent.Index, keepSpear, refuseSword);
+                    _spearsHeld++;
+
+                    if (TwaSettings.VerboseLogging)
+                    {
+                        TwaLog.Debug("Agent " + agent.Index + " keeps the spear: cavalry at "
+                                     + (int)distance + "m.");
+                    }
+                }
+
+                return needsWrite;
+            }
 
             if (holdingPolearm)
             {

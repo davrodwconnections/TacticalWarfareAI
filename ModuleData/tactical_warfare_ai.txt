@@ -15,6 +15,9 @@ EnableFireDiscipline        = true
 EnableWeaponChoice          = true
 EnableCombatHesitation      = true
 EnableOpponentReading       = true
+EnableMoraleShock           = true
+EnableCavalryCycle          = true
+EnableAntiCavalrySpear      = true
 VerboseLogging              = false
 
 # ---------------------------------------------------------------- performance
@@ -171,3 +174,63 @@ VersusSpearCounter        = 1.50
 VersusShieldAggression    = 0.55
 VersusTwoHanderAggression = 1.25
 VersusTwoHanderCounter    = 1.40
+
+# ------------------------------------- feature 11: morale, and the moment a line breaks
+# Battles were not decided by killing the enemy; they were decided when one side stopped
+# standing there. Casualties before a rout were usually light. This feeds the game's own
+# morale value with the local, contagious pressure that produced historical routs — it
+# never calls Panic() or Retreat() itself, so a break still looks like a vanilla break.
+#
+#   * A death is felt by the men around it, harder the closer they stood. Lines therefore
+#     break WHERE they are hurting instead of uniformly.
+#   * Losing the captain is felt by the whole formation at once.
+#   * Being taken in flank or rear is terrifying out of proportion to the casualties it
+#     causes. Historically this, not frontal pressure, is what broke formations.
+#   * A living captain nearby steadies his men — the counterweight that stops everything
+#     above from eventually routing every formation on the field.
+CasualtyMoraleHit      = 3.5
+CasualtyShockRadius    = 9
+CaptainLossMoraleHit   = 14
+EnableFlankShock       = true
+FlankMoraleDrain       = 4
+FlankShockRadius       = 45
+FlankCosineThreshold   = 0.35
+EnableCaptainSteadying = true
+CaptainSteadyRate      = 3
+CaptainSteadyRadius    = 15
+
+# --------------------------------------------- feature 12: cavalry that does not stand and die
+# A horseman's weapon is the horse's momentum. Real cavalry charged, broke through or
+# bounced, rode clear, wheeled, re-formed and came again. What it never did was pull up in
+# a press of infantry and trade blows, which is exactly what vanilla cavalry does.
+#
+# A charge is judged SPENT by the horses' own speed, not by a timer: in contact and below
+# SpentChargeSpeed means the momentum is gone. A pursuit is never interrupted — riding down
+# a broken enemy is what cavalry is for.
+SpentChargeSpeed       = 2.2
+CavalryContactDistance = 12
+ChargeGracePeriod      = 6
+WithdrawDistance       = 70
+RallyArrivalTolerance  = 18
+RallySeconds           = 4
+MaxWithdrawSeconds     = 20
+PursuitPowerRatio      = 0.45
+
+# ------------------------------------------------- feature 13: the spear against the horse
+# IMPORTANT — WHAT THIS CANNOT DO. Bracing a spear cannot be commanded: Agent.CanPerformBrace()
+# is read-only and the flag behind it is engine-private. There is no Brace() to call.
+#
+# What this does instead is stop the mod from PREVENTING a brace, and hold the man in the
+# posture that allows one. Feature 8 as originally written had a spearman drop his spear for
+# a sword when a rider closed inside the point — backwards against cavalry, and it guaranteed
+# the engine would never brace him, since bracing needs the polearm in hand.
+#
+#   * Against a mounted enemy the spear stays out at every distance.
+#   * The man plants himself instead of advancing (BraceStandFirmFactor) — standing still is
+#     the whole technique, and it is also what the engine requires.
+#   * He holds the point rather than chasing the rider with swings.
+AntiCavalryPolearmFavor = 2.50
+AntiCavalrySidearmFavor = 0.30
+BraceStandFirmFactor    = 4.0
+BraceAggressionFactor   = 0.45
+BraceGuardFactor        = 1.25

@@ -1,4 +1,5 @@
 using System;
+using TacticalWarfareAI.Combat;
 using TacticalWarfareAI.Core;
 using TacticalWarfareAI.Tactics;
 using TaleWorlds.MountAndBlade;
@@ -54,14 +55,25 @@ namespace TacticalWarfareAI.Patches
             if (_disarmed) return;
             if (!TwaSettings.EnableFormationIntelligence &&
                 !TwaSettings.EnablePositioning &&
-                !TwaSettings.EnableFireDiscipline) return;
+                !TwaSettings.EnableFireDiscipline &&
+                !TwaSettings.EnableCavalryCycle &&
+                !TwaSettings.EnableMoraleShock) return;
             if (__instance == null) return;
 
             try
             {
+                // The cavalry cycle runs FIRST: it decides whether a squadron is riding clear
+                // this beat, and the pincer logic then asks it (OwnsMovement) before issuing a
+                // movement order of its own. The other order would let the pincer aim a
+                // squadron that is already mid-withdrawal.
+                if (TwaSettings.EnableCavalryCycle) CavalryCycleController.OnTacticTicked(__instance);
                 if (TwaSettings.EnableFormationIntelligence) FormationReactionController.OnTacticTicked(__instance);
                 if (TwaSettings.EnablePositioning) PositioningController.OnTacticTicked(__instance);
                 if (TwaSettings.EnableFireDiscipline) FireDisciplineController.OnTacticTicked(__instance);
+                if (TwaSettings.EnableMoraleShock)
+                {
+                    MoraleController.OnFormationBeat(Mission.Current, __instance.Team);
+                }
 
                 // A clean beat clears the strike count, so MaxFailures means ten CONSECUTIVE
                 // failures. Otherwise a rare transient fault in one controller accumulates over

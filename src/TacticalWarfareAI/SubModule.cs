@@ -24,7 +24,7 @@ namespace TacticalWarfareAI
             base.OnSubModuleLoad();
 
             TwaLog.Initialize();
-            TwaLog.Info("Tactical Warfare AI v1.0.0 loading.");
+            TwaLog.Info("Tactical Warfare AI v1.1.0 loading.");
             TwaSettings.Load(ResolveModuleDataDirectory());
 
             if (TwaSettings.EnableCombatFatigue && !TwaSettings.EnableMeleeSkillScaling)
@@ -189,7 +189,10 @@ namespace TacticalWarfareAI
                 !TwaSettings.EnableFireDiscipline &&
                 !TwaSettings.EnableWeaponChoice &&
                 !TwaSettings.EnableCombatHesitation &&
-                !TwaSettings.EnableOpponentReading) return;
+                !TwaSettings.EnableOpponentReading &&
+                !TwaSettings.EnableAntiCavalrySpear &&
+                !TwaSettings.EnableMoraleShock &&
+                !TwaSettings.EnableCavalryCycle) return;
 
             AgentStatCalculateModelPatch.ResetSession();
             TacticComponentPatch.ResetSession();

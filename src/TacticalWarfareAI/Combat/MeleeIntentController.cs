@@ -52,23 +52,27 @@ namespace TacticalWarfareAI.Combat
         private int _hesitating;
         private int _surging;
         private int _reading;
+        private int _bracing;
 
         public void Reset()
         {
             _hesitating = 0;
             _surging = 0;
             _reading = 0;
+            _bracing = 0;
         }
 
         /// <summary>Read-and-reset counters for the heartbeat.</summary>
-        public void TakeCounters(out int hesitating, out int surging, out int reading)
+        public void TakeCounters(out int hesitating, out int surging, out int reading, out int bracing)
         {
             hesitating = _hesitating;
             surging = _surging;
             reading = _reading;
+            bracing = _bracing;
             _hesitating = 0;
             _surging = 0;
             _reading = 0;
+            _bracing = 0;
         }
 
         /// <returns>true if an (expensive) stat refresh was issued for this agent.</returns>
@@ -100,6 +104,15 @@ namespace TacticalWarfareAI.Combat
             if (TwaSettings.EnableOpponentReading && hasOpponent)
             {
                 ApplyOpponentReading(agent, opponent, ref aggression, ref guard, ref counter);
+            }
+
+            // FEATURE 13 comes last so it can override the fear terms above: a spearman who
+            // walks backwards away from a charge dies, and a spearman who walks FORWARD into
+            // one dies too. The answer is to plant himself, which is also the state the engine
+            // requires before it will brace him.
+            if (TwaSettings.EnableAntiCavalrySpear && hasOpponent)
+            {
+                ApplyAntiCavalryStance(agent, opponent, ref hesitation, ref aggression, ref guard);
             }
 
             bool wantsNeutral = Near(hesitation, 1f) && Near(aggression, 1f)
@@ -266,6 +279,43 @@ namespace TacticalWarfareAI.Combat
             }
 
             if (touched) _reading++;
+        }
+
+        // ------------------------------------------------------------------ feature 13
+        /// <summary>
+        /// A man with a polearm facing a horse. Everything here serves one end: leave him
+        /// standing still with the point out, because that is both the historically correct
+        /// answer to a charge and the state the engine requires before it will brace him.
+        ///
+        /// HONEST LIMIT: the brace itself cannot be commanded. `Agent.CanPerformBrace()` is
+        /// read-only and the flag behind it is engine-private; there is no `Brace()` to call.
+        /// What this does is stop the mod from PREVENTING a brace (see also the spear-keeping
+        /// rule in WeaponChoiceController) and hold the man in the posture that allows one.
+        /// Whether the engine then braces him is the engine's business.
+        /// </summary>
+        private void ApplyAntiCavalryStance(Agent agent, Agent opponent,
+                                            ref float hesitation, ref float aggression, ref float guard)
+        {
+            if (!opponent.HasMount) return;
+            if (!agent.HasSpearCached) return;
+            if (agent.HasMount) return;   // rider against rider is a different problem entirely
+
+            MissionWeapon wielded = agent.WieldedWeapon;
+            if (wielded.IsEmpty) return;
+
+            WeaponComponentData usage = wielded.CurrentUsageItem;
+            if (usage == null || !usage.IsPolearm) return; // spear in the pack does not help him
+
+            // Planted. This is an ASSIGNMENT, not a multiply: whatever fear said a moment ago,
+            // the man with the spear against the horse stands still. Standing still is the
+            // whole technique.
+            hesitation = TwaSettings.BraceStandFirmFactor;
+
+            // Do not chase the rider with swings; hold the point and let him come onto it.
+            aggression *= TwaSettings.BraceAggressionFactor;
+            guard *= TwaSettings.BraceGuardFactor;
+
+            _bracing++;
         }
 
         // ------------------------------------------------------------------ helpers
