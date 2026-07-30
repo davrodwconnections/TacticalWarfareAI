@@ -132,8 +132,8 @@ DefendMinEnemyDistance  = 80
 #   7c. Hold fire when a friendly melee formation stands in the lane, unless shooting
 #       from at least ShootOverHeightMargin metres above them.
 EnableRangeDiscipline   = true
-EffectiveRangeFraction  = 0.70
-HoldFireRangeFraction   = 0.85
+EffectiveRangeFraction  = 0.85
+HoldFireRangeFraction   = 0.95
 EnableFocusFire         = true
 FocusFireBonus          = 45
 FocusSwitchHysteresis   = 35
@@ -178,9 +178,9 @@ WeaponSwitchCooldown     = 6
 # 4 seconds. Steady troops exceed the fraction; levies fall short of it.
 CommittedContactDistance = 2.6
 CommittedReachMargin     = 0.6
-MaxHesitationFactor      = 3.20
-MinAggressionFactor      = 0.35
-SurgeShare               = 0.30
+MaxHesitationFactor      = 1.60
+MinAggressionFactor      = 0.70
+SurgeShare               = 0.50
 
 # ------------------------------------ feature 10: reading the man in front of you
 # Adjusts guard and counter-readiness to the opponent's WEAPON.
