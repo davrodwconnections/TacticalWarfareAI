@@ -732,7 +732,13 @@ BrokenPostureTargetBonus = 40
 # decisiones de geometria que este mod no ve, y TWA no se ha probado NUNCA en un
 # asedio. Esos comportamientos pasan de largo sin tocar.
 # =============================================================================
-EnableFormationMindset  = true
+# APAGADA POR DECISION DEL 02-08-2026, no por fallo: no ha corrido nunca en una
+# batalla y el proyecto se movio a hacer un parche para RBM, que es dueno de esta
+# misma capa. El codigo se queda porque es la via para jugar SIN RBM, pero por
+# defecto el mod se comporta igual que la v2.5.1, que es la ultima cuyo
+# comportamiento conocemos.
+# Encenderla es volver al experimento de arquitectura, no anadir una feature.
+EnableFormationMindset  = false
 
 # Segundos que una formacion se mantiene en su decision antes de reconsiderarla.
 # ES HISTERESIS, NO UNA OPTIMIZACION. Una formacion que decide de nuevo cada
