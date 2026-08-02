@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CombatParameters>
+  <PersonalSpaceMultiplier value="1.55"/>
+  <AgentRadiusMultiplier value="0.75"/>
+  <EngagementDistanceMultiplier value="4.2"/>
+  <PushForceMultiplier value="5.0"/>
+  <CollisionAvoidanceMultiplier value="0.00"/>
+</CombatParameters>

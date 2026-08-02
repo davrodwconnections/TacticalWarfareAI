@@ -1,0 +1,16 @@
+using HarmonyLib;
+using TaleWorlds.MountAndBlade;
+
+namespace RBMAI;
+
+[HarmonyPatch(typeof(BehaviorPullBack))]
+internal class OverrideBehaviorPullBack
+{
+	[HarmonyPrefix]
+	[HarmonyPatch("GetAiWeight")]
+	private static bool PrefixGetAiWeight(ref float __result)
+	{
+		__result = 0f;
+		return false;
+	}
+}

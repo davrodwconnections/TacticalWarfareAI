@@ -107,6 +107,19 @@ namespace TacticalWarfareAI.Combat
                 ApplyOpponentReading(agent, opponent, ref aggression, ref guard, ref counter, ref sideStep);
             }
 
+            // FEATURE 25: composure. A man who has been knocked about presses less and covers
+            // more — not because he is afraid, which is what feature 9 above models, but because
+            // he is off balance and knows it.
+            //
+            // Applied HERE, inside the one controller that owns the intent group, rather than as
+            // a second writer. Two controllers writing the same tuning group is the defect this
+            // mod's architecture rules exist to prevent, and posture is a modifier on an existing
+            // disposition rather than a disposition of its own.
+            if (TwaSettings.EnableComposure)
+            {
+                ApplyComposure(agent, ref aggression, ref guard);
+            }
+
             // FEATURE 13 comes last so it can override the fear terms above: a spearman who
             // walks backwards away from a charge dies, and a spearman who walks FORWARD into
             // one dies too. The answer is to plant himself, which is also the state the engine
@@ -184,6 +197,34 @@ namespace TacticalWarfareAI.Combat
             hesitation *= Lerp(1f, TwaSettings.MaxHesitationFactor, fear);
             aggression *= Lerp(1f, TwaSettings.MinAggressionFactor, fear);
             _hesitating++;
+        }
+
+        /// <summary>
+        /// FEATURE 25 — a man off balance presses less and covers more.
+        ///
+        /// Deliberately gentle, and the floor is deliberately high. This mod has twice made
+        /// combat too passive in a single night, both times by stacking one caution term on top
+        /// of another without noticing; composure is a third such term and it is applied on top
+        /// of feature 9's fear and feature 10's opponent reading. A man off balance is cautious,
+        /// not paralysed.
+        ///
+        /// Nothing happens above the threshold, so a fresh line fights exactly as it did before
+        /// this feature existed — which also makes the feature easy to attribute when something
+        /// looks wrong.
+        /// </summary>
+        private static void ApplyComposure(Agent agent, ref float aggression, ref float guard)
+        {
+            float threshold = TwaSettings.ComposureThreshold;
+            if (threshold <= 0f) return;
+
+            float posture = PostureStore.FractionOf(agent.Index, PostureStore.Now);
+            if (posture >= threshold) return;
+
+            // 0 at the threshold, 1 at no composure left.
+            float shaken = 1f - (posture / threshold);
+
+            aggression *= Lerp(1f, TwaSettings.ComposureAggressionFloor, shaken);
+            guard      *= Lerp(1f, TwaSettings.ComposureGuardCeiling, shaken);
         }
 
         /// <summary>

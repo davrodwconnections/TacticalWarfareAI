@@ -1,4 +1,4 @@
-# Tactical Warfare AI - configuration
+﻿# Tactical Warfare AI - configuration
 #
 # Format: key = value    (lines starting with # or ; are ignored)
 # Unknown keys are ignored and noted in the log.
@@ -9,7 +9,7 @@
 # preserving it. This exists because it already went wrong once: ReferenceWeaponReach moved
 # from centimetres (110) to metres (1.10), the installer helpfully kept the old file, and a
 # freshly fixed bug came straight back on the next launch.
-ConfigSchema = 2
+ConfigSchema = 3
 
 # ---------------------------------------------------------------- master switches
 EnableFormationIntelligence = true
@@ -76,7 +76,7 @@ MeleeSkillStrength = 1.0
 # clamped to Min/MaxSpacingFactor.
 #
 # METRES, not centimetres. The engine's GetRealWeaponLength() already divides the item
-# XML's centimetre value by 100, and this setting used to be 110 as though it did not —
+# XML's centimetre value by 100, and this setting used to be 110 as though it did not â€”
 # which made every weapon in the game score 0.01 and clamp to MinSpacingFactor, telling
 # every soldier to close to the tightest allowed distance. If you edit this, keep it in
 # the same units as a real weapon: 0.4 dagger, 1.1 sword, 2.5 spear, 4.5 pike.
@@ -118,6 +118,31 @@ MaxDetachDistance       = 90
 ArcherThreatDistance    = 45
 ShelterDepth            = 22
 PositionCommitSeconds   = 8
+
+# --- 6c: los arqueros se colocan sueltos y anchos ------------------------------
+# El comandante del juego los aprieta hombro con hombro como si fueran infanteria.
+# Separar las FORMACIONES entre si era solo la mitad de "se amontonan"; esto es la
+# otra mitad, los hombres dentro de una misma formacion. Tomado de Realistic Battle
+# Mod, que hace exactamente esto y nada mas: formacion suelta y ancha.
+EnableArcherSpread      = true
+
+# --- 6d: dan un paso adelante cuando no pueden disparar ------------------------
+# Nunca pregunta POR QUE no disparan (una loma, su propia primera fila, un mal
+# angulo). Solo nota que llevan callados demasiado y los mueve un poco hacia el
+# enemigo, repitiendo hasta que vuelven a soltar flechas.
+EnableArcherUnblock     = true
+
+# Segundos sin disparar tras los cuales un hombre cuenta como callado.
+ArcherIdleFireSeconds   = 12
+
+# Que fraccion (0..1) de la formacion tiene que estar callada para darla por tapada.
+ArcherSilentRatio       = 0.65
+
+# Cuantos metros avanza cada vez. Pequeno a proposito: se acercan, no cargan.
+ArcherNudgeDistance     = 10
+
+# Segundos entre empujones, para que repten en vez de correr.
+ArcherNudgeCommitSeconds = 5
 DefendHighGroundRadius  = 40
 DefendMinEnemyDistance  = 80
 
@@ -132,10 +157,17 @@ DefendMinEnemyDistance  = 80
 #   7c. Hold fire when a friendly melee formation stands in the lane, unless shooting
 #       from at least ShootOverHeightMargin metres above them.
 EnableRangeDiscipline   = true
-EffectiveRangeFraction  = 0.85
-HoldFireRangeFraction   = 0.95
+EffectiveRangeFraction  = 0.95
+HoldFireRangeFraction   = 1.00
 EnableFocusFire         = true
 FocusFireBonus          = 45
+
+# ShieldedTargetPenalty: cuanto desanima un escudo de frente a la hora de elegir blanco.
+# Era 70 y clavado en el codigo, lo que lo convertia en un veto: el arquero pasaba de un
+# hombre con escudo a 15 m para apuntar a un jinete a 100 m que muchas veces no podia
+# alcanzar, y se quedaba parado. Los arqueros de verdad no buscaban el tiro perfecto:
+# soltaban descargas y seguian soltando. Baja = mas fuego, alta = mas selectivo.
+ShieldedTargetPenalty   = 15
 FocusSwitchHysteresis   = 35
 EnableFriendlyLaneCheck = true
 FriendlyLaneHalfWidth   = 6
@@ -153,7 +185,7 @@ ShootOverHeightMargin   = 2.5
 # The favor numbers are multipliers on the engine's own weapon preference, so this is a
 # lean, not a command. If it turns out the engine barely weighs them, switch on
 # AssertiveWeaponSwitch: that calls the game's own wield method, so the change is certain
-# — at the cost of looking abrupt. Cooldown applies either way.
+# â€” at the cost of looking abrupt. Cooldown applies either way.
 PolearmMinUsefulFraction = 0.55
 CrowdedPolearmFavor      = 0.25
 CrowdedSidearmFavor      = 2.20
@@ -198,7 +230,7 @@ VersusTwoHanderCounter    = 1.40
 # ------------------------------------- feature 11: morale, and the moment a line breaks
 # Battles were not decided by killing the enemy; they were decided when one side stopped
 # standing there. Casualties before a rout were usually light. This feeds the game's own
-# morale value with the local, contagious pressure that produced historical routs — it
+# morale value with the local, contagious pressure that produced historical routs â€” it
 # never calls Panic() or Retreat() itself, so a break still looks like a vanilla break.
 #
 #   * A death is felt by the men around it, harder the closer they stood. Lines therefore
@@ -206,9 +238,19 @@ VersusTwoHanderCounter    = 1.40
 #   * Losing the captain is felt by the whole formation at once.
 #   * Being taken in flank or rear is terrifying out of proportion to the casualties it
 #     causes. Historically this, not frontal pressure, is what broke formations.
-#   * A living captain nearby steadies his men — the counterweight that stops everything
+#   * A living captain nearby steadies his men â€” the counterweight that stops everything
 #     above from eventually routing every formation on the field.
-CasualtyMoraleHit      = 3.5
+# BAJADO DE 3,5 A 1,5 EL 01-08-2026, MEDIDO EN BATALLA.
+# Dos batallas seguidas con este resultado:
+#     moraleShocks 11.097   (la mitad que DRENA: funcionando)
+#     steadied          0   (la mitad que SOSTIENE: nunca corrio)
+# El contrapeso dependia de que el motor hubiese nombrado un Captain, y en
+# batalla personalizada no lo nombra. La feature llevaba dos batallas
+# funcionando solo con el freno: once mil golpes de moral y cero devueltos.
+# Eso ya esta arreglado en MoraleController (LeaderOf), pero el drenaje se
+# habia calibrado a ojo CONTRA UN CONTRAPESO QUE NO EXISTIA, asi que tambien
+# hay que devolverlo a un valor sensato.
+CasualtyMoraleHit      = 1.5
 CasualtyShockRadius    = 9
 CaptainLossMoraleHit   = 14
 EnableFlankShock       = true
@@ -225,28 +267,38 @@ CaptainSteadyRadius    = 15
 # a press of infantry and trade blows, which is exactly what vanilla cavalry does.
 #
 # A charge is judged SPENT by the horses' own speed, not by a timer: in contact and below
-# SpentChargeSpeed means the momentum is gone. A pursuit is never interrupted — riding down
+# SpentChargeSpeed means the momentum is gone. A pursuit is never interrupted â€” riding down
 # a broken enemy is what cavalry is for.
 SpentChargeSpeed       = 2.2
-CavalryContactDistance = 12
+
+# CavalryMeleeRatio: que fraccion (0..1) de los jinetes tiene que estar intercambiando golpes
+# para dar la carga por agotada. Sustituye a CavalryContactDistance, que medía la distancia
+# entre CENTROS de dos formaciones contra un anillo de 12 m y casi nunca saltaba: dos bloques
+# trabados en melé siguen teniendo sus centros a 20-30 m. Medido en una batalla de 1400: el
+# anillo salto UNA vez en toda la pelea. Bajo = se retiran a la primera resistencia.
+CavalryMeleeRatio       = 0.25
+
+# MeleeRecencySeconds: cuantos segundos atras se mira para considerar que un jinete esta
+# peleando ahora mismo. Corto = un hombre entre mandoble y mandoble parece libre; largo = un
+# escuadron que ya rompio limpio sigue pareciendo atascado.
+MeleeRecencySeconds     = 6
 ChargeGracePeriod      = 6
 WithdrawDistance       = 70
 RallyArrivalTolerance  = 18
 RallySeconds           = 4
 MaxWithdrawSeconds     = 20
-PursuitPowerRatio      = 0.45
 
 # ------------------------------------------------- feature 13: the spear against the horse
-# IMPORTANT — WHAT THIS CANNOT DO. Bracing a spear cannot be commanded: Agent.CanPerformBrace()
+# IMPORTANT â€” WHAT THIS CANNOT DO. Bracing a spear cannot be commanded: Agent.CanPerformBrace()
 # is read-only and the flag behind it is engine-private. There is no Brace() to call.
 #
 # What this does instead is stop the mod from PREVENTING a brace, and hold the man in the
 # posture that allows one. Feature 8 as originally written had a spearman drop his spear for
-# a sword when a rider closed inside the point — backwards against cavalry, and it guaranteed
+# a sword when a rider closed inside the point â€” backwards against cavalry, and it guaranteed
 # the engine would never brace him, since bracing needs the polearm in hand.
 #
 #   * Against a mounted enemy the spear stays out at every distance.
-#   * The man plants himself instead of advancing (BraceStandFirmFactor) — standing still is
+#   * The man plants himself instead of advancing (BraceStandFirmFactor) â€” standing still is
 #     the whole technique, and it is also what the engine requires.
 #   * He holds the point rather than chasing the rider with swings.
 AntiCavalryPolearmFavor = 2.50
@@ -300,7 +352,7 @@ HoldLineWhenUnmatched     = true
 #     that is only reachable the long way round).
 #   * Prevention rather than cure: cavalry re-forms on the WING of the friendly line, not
 #     behind its centre. That is where it was historically deployed, for exactly this
-#     reason — cavalry parked on the flank never has to cross its own army at all.
+#     reason â€” cavalry parked on the flank never has to cross its own army at all.
 CavalryLaneClearance           = 8
 CavalryDetourMargin            = 12
 EnableCavalryReachabilityCheck = true
@@ -309,3 +361,330 @@ CavalryMaxDetourRatio          = 2.5
 EnableCavalryWingStaging       = true
 CavalryWingOffset              = 25
 CavalryWingSetback             = 20
+
+# =============================================================================
+# FEATURE 16: sitio para los codos
+# Un hombre apretado hombro con hombro no puede usar su arma. Las lineas reales
+# no eran muros solidos de cuerpos: el que peleaba en primera fila necesitaba un
+# paso de sitio para blandir, y lo hacia apartando a sus propios companeros.
+# La idea viene de ChaosBattle, pero alli promedian aliados Y ENEMIGOS y empujan
+# 6,5 m: eso no es hacer sitio, es retroceder. Aqui solo cuentan los aliados.
+# =============================================================================
+# APAGADA EL 01-08-2026 TRAS FALLAR EN BATALLA POR SEGUNDA VEZ.
+# Sintoma, dicho por David las dos veces: "estan alejados, no pelean".
+# Medido: 20.688 hombres considerados apretados y 19.974 empujados -- el 96,5%.
+# En la misma batalla hubo 3.876 duelos. CINCO EMPUJONES POR CADA DUELO.
+# Esto no era una valvula para casos apretados, era una fuerza constante
+# aplicada a casi todo el ejercito. Bajar la distancia de 1,8 a 1,1 m no podia
+# arreglarlo porque la distancia nunca fue el problema.
+# Los tres defectos reales estan explicados en el .cs. No volver a encenderla
+# sin rehacer el disparador y la direccion.
+EnableCrowdRelief       = false
+
+# Radio (m) en el que busca companeros apretandole. Pequeno a proposito: esto va
+# de los hombres que le tocan, no de la formacion entera.
+CrowdReliefRadius       = 4
+
+# Cuantos aliados en ese radio (contandole a el) para considerarlo apretado.
+CrowdReliefMinNeighbours = 5
+
+# Cuantos metros se aparta. Un codazo, no un salto: ChaosBattle usa 6,5.
+# Bajado de 1,8 a 1,1 el 01-08-2026: 1,8 seguia sacando hombres de la linea.
+CrowdReliefPush         = 1.1
+
+# Segundos hasta que se le puede volver a empujar. Bajarlo hace temblar la linea.
+CrowdReliefIntervalSeconds = 2.5
+
+# =============================================================================
+# FEATURE 17: el cansancio tambien en el cuerpo
+# La feature 5 ya hacia que un hombre agotado DECIDIERA peor (bloquea mal, mide
+# mal el parry). Faltaba que ademas blandiera y anduviera mas lento; sin esa
+# mitad, el agotamiento se siente como si el juego hiciera trampa en vez de como
+# un hombre que lleva diez minutos peleando con armadura.
+# =============================================================================
+EnablePhysicalFatigue   = true
+
+# Cuanto del efecto se aplica, 0..1. Bajalo si el combate se siente pesado.
+PhysicalFatigueStrength = 0.7
+
+# Que fraccion de la velocidad de golpe sobrevive con la stamina a cero.
+# ALTO A PROPOSITO: los golpes lentos fueron lo peor que hizo este mod nunca.
+# Si el combate vuelve a sentirse lento, ESTE es el primer numero que subir a 1.
+FatigueSwingFloor       = 0.85
+
+# Lo mismo para el manejo del arma y la recarga.
+FatigueHandlingFloor    = 0.75
+
+# Y para la velocidad de movimiento. Es lo que menos se castiga: un hombre
+# reventado sigue andando, lo que no puede es pelear bien.
+FatigueMoveFloor        = 0.90
+
+# =============================================================================
+# FEATURE 18: precision de tiro segun la habilidad
+# Antes de esto el mod no escribia NI UNA propiedad de tiro: un recluta y un
+# cazador real apuntaban exactamente igual, con la mano por defecto del motor.
+# =============================================================================
+EnableRangedSkill       = true
+
+# Cuanto se tira de los valores del motor hacia la curva del mod, 0..1.
+RangedSkillStrength     = 0.8
+
+# =============================================================================
+# Dificultad de combate del juego
+# APAGADO A PROPOSITO. Este multiplicador escala de golpe la habilidad que usan
+# las features 2, 9, 10, 17 y 18, asi que encenderlo RETOCA en silencio un
+# combate ya probado: en Normal, todos los soldados pelearian al 85% de lo que
+# peleaban ayer sin ningun otro cambio que lo explique. Enciendelo a sabiendas
+# y vuelve a probar.
+# =============================================================================
+EnableDifficultyScaling = false
+EasySkillFactor         = 0.70
+NormalSkillFactor       = 0.85
+
+# =============================================================================
+# AIAttackOnDecideChance: si un hombre actua siquiera en cada instante
+# APAGADO TRAS UN EXPERIMENTO FALLIDO. RBM usa 0.10-0.15 aqui y su combate se
+# admira por paciente; este mod probo un 0.15-0.35 supuestamente prudente y aun
+# asi el combate se convirtio en dos filas mirandose de lejos. El motivo es que
+# RBM NO tiene feature de titubeo y este mod si (la 9), asi que se suman.
+# Para volver a intentarlo: bajar primero la feature 9, y luego subir esto poco
+# a poco. Encenderlo tal cual reproduce el fallo.
+# =============================================================================
+EnableAttackOnDecide    = false
+AttackOnDecideMin       = 0.35
+AttackOnDecideMax       = 0.70
+
+# =============================================================================
+# ASEDIOS
+# Hasta v1.5.0 el mod se apagaba casi entero en un asedio: cuatro guardas
+# "if (!IsFieldBattle) return;" mataban las features 6, 7, 12 y 15 completas.
+# Las de caballeria estan bien apagadas (no hay caballeria en un asedio), pero
+# la disciplina de fuego es justo lo que MAS falta ahi: arqueros en la muralla
+# disparando a sus propios hombres en la brecha, o vaciando el carcaj contra una
+# formacion que aun cruza el campo.
+# PENDIENTE DE PROBAR EN UN ASEDIO REAL. Todo lo demas en este mod se gano el
+# sitio moviendo un contador en batalla; esto todavia no.
+# =============================================================================
+EnableSiegeFireDiscipline = true
+
+# =============================================================================
+# FEATURE 19: plantarse y recibir la carga
+# La feature 1 ya ponia a la infanteria amenazada en cuadro (lanzas hacia fuera
+# por las cuatro caras), pero la dejaba SEGUIR CAMINANDO mientras lo hacia. Un
+# muro de lanzas que avanza no es un muro de lanzas. Todos los relatos de
+# infanteria batiendo caballeria la tienen QUIETA, con el cuento de la lanza
+# clavado en el suelo para que el impulso del caballo haga el trabajo; a la
+# linea sorprendida a medio paso la arrollaban en cualquier formacion.
+# =============================================================================
+EnableBraceAgainstCavalry = true
+
+# No mandar pararse si los caballos ya estan mas cerca de esto (m): congelar a
+# unos hombres un segundo antes del impacto no ayuda a nadie.
+BraceMinDistance        = 25
+
+# Ni molestarse en pararse por caballeria mas lejos de esto (m).
+BraceMaxDistance        = 90
+
+# Cuanto dura el alto antes de devolver la formacion a su tactica. Lo bastante
+# para recibir la carga, lo bastante poco para no congelarla toda la batalla si
+# los caballos se desvian.
+BraceSeconds            = 12
+
+# =============================================================================
+# FEATURE 20: la formacion sigue al arma que llevan
+# El comandante del juego coloca igual a toda la infanteria sea cual sea su
+# arma, y este mod solo los soltaba cuando les DISPARABAN. Un bloque de hachas
+# a dos manos y alabardas hombro con hombro es la peor formacion del juego: esas
+# armas necesitan un arco completo y los hombres se estorban en cada golpe.
+# Historicamente, las tropas con armas que pedian sitio peleaban en orden
+# abierto, y nunca se les pidio cerrar unos escudos que no tenian.
+# =============================================================================
+EnableWeaponAwareArrangement = true
+
+# Que fraccion (0..1) de los hombres armados tiene que llevar un arma a dos
+# manos para considerarla formacion de choque. Cuenta lo que tienen EN LA MANO,
+# asi que una formacion que saca las lanzas contra la caballeria (feature 8)
+# deja de contar como tal y se vuelve a cerrar.
+ShockWeaponRatio        = 0.5
+
+# =============================================================================
+# FEATURE 21: la linea se apunta, no solo se suelta
+# La infanteria del juego carga contra lo que tenga mas cerca. Solo la
+# caballeria de este mod ELEGIA objetivo, lo que dejaba la situacion rara de
+# unos jinetes escogiendo con cuidado a los arqueros mientras toda la linea de
+# infanteria caminaba hacia el bloque mas proximo, le conviniera o no.
+# Los mandos apuntaban su linea: al ala mas debil, a la formacion ya trabada, a
+# la que tenia el flanco abierto. Eso es lo que puntua aqui.
+# Solo actua mientras la formacion aun puede elegir: una vez trabada, decirle a
+# un hombre que se vaya del enemigo que tiene delante es como se deshace una
+# linea.
+# =============================================================================
+EnableDirectedCharge    = true
+
+# Formaciones con menos hombres que esto siguen a la tactica del juego. Un
+# punado cruzando el campo por su cuenta es un regalo para el enemigo.
+DirectedChargeMinUnits  = 15
+
+# =============================================================================
+# FEATURE 22: el escudo va donde esta el peligro
+# El motor le da a todos los hombres de un muro de escudos la misma postura, y
+# por eso un muro de escudos de Bannerlord nunca parece un muro. Uno de verdad
+# no es uniforme: la primera fila cubre al frente, los hombres de los extremos
+# cubren el flanco abierto porque nadie mas puede, y las filas de atras -que no
+# tienen a nadie delante con quien pelear- levantan el escudo sobre la cabeza
+# cuando caen flechas. Eso ultimo es la tortuga romana.
+# Solo actua DENTRO de un muro de escudos; fuera, la eleccion del motor suele
+# ser la correcta y cada hombre necesita el escudo donde le conviene a el.
+# =============================================================================
+EnableShieldStance      = true
+
+# Las filas interiores levantan el escudo bajo fuego (la tortuga). Interruptor
+# aparte porque es la parte que podria verse rara si las animaciones del motor
+# no acompanan.
+EnableOverheadShields   = true
+
+# Cuanto fuego hace falta para que las filas interiores se cubran.
+OverheadShieldFireRatio = 0.15
+
+# =============================================================================
+# FEATURE 23: no plantar la linea de espaldas al muro
+# La tactica defensiva puntua el terreno por pendiente, anchura y cobertura, y
+# es completamente ciega al borde del mapa. Ancla la linea a unos metros del
+# limite, y alli la formacion no tiene a donde replegarse, ni sitio para
+# rehacerse despues de que la atraviese una carga, ni forma de negar un flanco:
+# su propia ala queda clavada contra un muro invisible.
+# Pelear de espaldas a un obstaculo es tactica real, pero solo cuando el
+# obstaculo te protege. El limite del campo no protege a nadie: el enemigo
+# puede pisarlo, y solo impide que TUS hombres usen el espacio.
+# Este parche solo puede DESCARTAR posiciones que el juego iba a aceptar, nunca
+# proponer una que el juego rechazo.
+# =============================================================================
+EnableBoundaryAwarePositions = true
+
+# Metros libres que debe tener detras una posicion tactica, ANTES de sumarle la
+# media anchura de la propia formacion.
+BoundaryClearance       = 60
+
+# =============================================================================
+# FEATURE 24: primero se lanza, despues se cierra
+# Los escaramuzadores no cargaban con un haz de jabalinas a la espalda: se
+# acercaban a distancia de tiro, vaciaban lo que llevaban contra la linea
+# enemiga, y SOLO ENTONCES entraban. El juego los mete directos al contacto,
+# donde una jabalina es peso muerto y el hombre pelea con lo que tenga a mano.
+# El alto se levanta solo en cuanto se quedan sin nada que lanzar o el enemigo
+# se les echa encima igualmente.
+# =============================================================================
+EnableSkirmishHold      = true
+
+# Que fraccion (0..1) de los hombres tiene que llevar aun algo que lanzar.
+# Cuenta TODAS las ranuras de arma, no solo la empunada: un hombre con jabalinas
+# a la espalda y la espada en la mano sigue siendo escaramuzador, y pararse es
+# justo lo que le da ocasion de volver a sacarlas.
+SkirmishThrowerRatio    = 0.4
+
+# Que fraccion del alcance PROPIO de la formacion. NO es una distancia fija, y
+# eso es deliberado: la primera version usaba 40 m planos y chocaba con la
+# feature 7, que manda callar a una formacion mas alla de una fraccion de SU
+# alcance — y una jabalina llega a unos 25 m. O sea que los parabas a 40 m y
+# luego el otro sistema les prohibia lanzar desde alli: dos features correctas
+# por separado produciendo una muerta. Debe quedarse por debajo de
+# EffectiveRangeFraction de la feature 7.
+SkirmishRangeFraction   = 0.85
+
+# Mas cerca de esto (m), pararse solo invita a la carga: que cierren.
+SkirmishMinDistance     = 12
+
+# Cuanto dura el alto antes de devolver la formacion a su tactica.
+SkirmishHoldSeconds     = 8
+
+# ShieldEdgeFiles: cuantas columnas desde cada extremo de la linea siguen
+# contando como "podria ser el flanco".
+# Esto acota un COSTE, no un comportamiento. La busqueda de vecino del motor
+# recorre columna a columna y la llama el motor por unidad; preguntarla para
+# todos los hombres de un muro de 200 es trabajo sin acotar, justo lo que el
+# contrato de rendimiento de este mod prohibe. Un margen de un par de columnas
+# cubre los huecos que abren las bajas. Subelo si formaciones muy mermadas
+# dejan de cubrir el flanco; bajalo para gastar menos.
+ShieldEdgeFiles         = 2
+
+# BoundaryRetryWindow: segundos durante los cuales una posicion tactica ya
+# rechazada se acepta si el motor la vuelve a ofrecer.
+# Es una valvula de seguridad, no un ajuste de sabor. La tactica defensiva
+# reejecuta TODA su busqueda de posiciones -dos consultas LINQ con ToList sobre
+# todas las posiciones y regiones del mapa- cada vez que su eleccion actual se
+# juzga no elegible, y deja la eleccion igual si ninguna califica. En un mapa
+# donde todo esta cerca del borde, rechazar meteria al motor en ese bucle de
+# busqueda en CADA tick el resto de la batalla. Rechazar una vez, y aceptarla si
+# el motor insiste, corta el bucle tras dos busquedas.
+BoundaryRetryWindow     = 20
+
+# =============================================================================
+# FEATURE 25: COMPOSTURA (postura)
+# No es lo mismo que la fatiga de la feature 5. La fatiga es aguante a lo largo
+# de una batalla: cae en minutos y un hombre agotado pelea como un recluta.
+# La postura es el OTRO reloj: el equilibrio dentro de un mismo intercambio.
+# Cae en segundos cuando a un hombre le llueven golpes al escudo, y vuelve en
+# segundos en cuanto tiene un respiro. Un hombre fresco puede quedar
+# descompuesto; uno reventado puede estar perfectamente compuesto y aun asi
+# demasiado cansado para aprovecharlo.
+#
+# SIN DANO. Este mod NO implementa la mitad mecanica de RBM (romper la postura
+# y que el golpe atraviese, suelte el arma, etc.): eso toca la tuberia de golpes
+# y cambia cuanto dano recibe la gente. Aqui la postura solo cambia lo que el
+# hombre DECIDE.
+# =============================================================================
+EnableComposure         = true
+
+# El maximo se gana: base + habilidad + el peso de la armadura.
+# La armadura SUMA: es masa, y la masa es lo que te mantiene en pie cuando algo
+# pesado cae sobre tu escudo. La habilidad pesa mas que nada: saber encajar un
+# golpe importa mas que estar en forma.
+PostureBase             = 30
+PostureFromSkill        = 80
+PostureFromArmour       = 1
+
+# DOS RITMOS DE RECUPERACION, y esta es la idea propia del mod.
+# RBM recupera a un solo ritmo, siempre, y eso es falso: un hombre con alguien
+# tirandole tajos no recupera el equilibrio igual que uno que se ha salido de la
+# linea. Aqui recupera SIEMPRE, pero descansando va mucho mas rapido.
+# Esa unica asimetria es el sentido de toda la feature: hace que RETIRARSE UN
+# PASO VALGA LA PENA, y el ritmo que produce -presionar, ceder, recuperar,
+# volver a entrar- es justo lo que ya describe la feature 9.
+#
+# MEDIDO EN BATALLA el 01-08-2026, y por eso este numero es 0,7 y no 2.
+# Con 2/s la feature corria perfectamente y no hacia NADA: 1.409 hombres,
+# hasta 1.091 golpes con coste de compostura en un solo latido, y solo un 1%
+# de la tropa llegaba a descomponerse -- rebotando a cero. La aritmetica:
+# un soldado medio tiene un maximo de ~90 y debe perder 45 para cruzar el
+# umbral; drenaba 12-36 puntos cada 10 s y regeneraba 20 en ese mismo tiempo.
+# El grifo se estaba bebiendo el drenaje entero.
+#
+# Y lo peor no era eso. Si recuperas casi igual de rapido con alguien encima,
+# RETIRARSE UN PASO DEJA DE VALER LA PENA, que es justamente la unica idea que
+# esta feature aporta sobre la de RBM. La asimetria existia en el codigo y no
+# llegaba a la batalla. A 0,7 la ventaja de descansar pasa de 4,5x a 13x.
+PostureRegenEngaged     = 0.7
+PostureRegenResting     = 9
+
+# Lo que cuesta cada cosa. Parar con el arma cuesta menos que bloquear con
+# escudo a proposito: la parada es la respuesta habil y debe valer algo.
+PostureSwingCost        = 4
+PostureShieldBlockCost  = 9
+PostureParryCost        = 6
+PostureHitCostPerDamage = 0.30
+
+# Por debajo de esta fraccion de SU maximo, el hombre esta descompuesto.
+# Por encima no pasa absolutamente nada, asi que una linea fresca pelea
+# exactamente igual que antes de existir esta feature.
+ComposureThreshold      = 0.5
+
+# Cuanta agresion le queda sin nada de postura. NUNCA cero: un hombre
+# descompuesto es cauto, no esta paralizado. Este mod ya ha dejado el combate
+# demasiado pasivo dos veces en una sola noche apilando terminos de cautela.
+ComposureAggressionFloor = 0.55
+ComposureGuardCeiling    = 1.30
+
+# Cuanto prefiere la feature 3 atacar a un enemigo con la guardia rota.
+# Esto RBM no lo tiene: su sistema de postura nunca llega a la eleccion de
+# objetivo. Es la mitad que hace que una mele parezca una pelea y no una cola.
+BrokenPostureTargetBonus = 40

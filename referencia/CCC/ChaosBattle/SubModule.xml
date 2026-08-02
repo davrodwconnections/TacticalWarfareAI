@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Module>
+  <Name value="ChaosBattle"/>
+  <Id value="ChaosBattle"/>
+  <Version value="v1.4.6"/>
+  <SingleplayerModule value="true"/>
+  <MultiplayerModule value="false"/>
+  <Official value="false"/>
+
+  <DependedModules>
+    <DependedModule Id="Native"/>
+    <DependedModule Id="SandBoxCore"/>
+    <DependedModule Id="Sandbox"/>
+    <DependedModule Id="StoryMode"/>
+    <DependedModule Id="CustomBattle"/>
+  </DependedModules>
+
+  <SubModules>
+    <SubModule>
+      <Name value="ChaosBattle"/>
+      <DLLName value="ChaosBattle.dll"/>
+      <SubModuleClassType value="ChaosBattle.SubModule"/>
+      <Tags>
+          <Tag key="DedicatedServerType" value="none" />
+          <Tag key="IsNoRenderModeElement" value="false" />
+      </Tags>
+    </SubModule>
+  </SubModules>
+
+  <Xmls>
+    <XmlNode>
+      <XmlName id="CombatParameters" path="combat_parameters"/>
+      <IncludedGameTypes>
+        <GameType value="Campaign"/>
+        <GameType value="CampaignStoryMode"/>
+        <GameType value="CustomGame"/>
+      </IncludedGameTypes>
+    </XmlNode>
+
+    <XmlNode>
+      <XmlName id="CollisionData" path="collision"/>
+      <IncludedGameTypes>
+        <GameType value="Campaign"/>
+        <GameType value="CampaignStoryMode"/>
+        <GameType value="CustomGame"/>
+      </IncludedGameTypes>
+    </XmlNode>
+  </Xmls>
+
+</Module>

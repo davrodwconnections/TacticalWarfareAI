@@ -59,6 +59,12 @@ namespace TacticalWarfareAI.Combat
         /// </summary>
         private static readonly Dictionary<int, float> NextPassByTeam = new Dictionary<int, float>();
 
+        /// <summary>
+        /// The man each formation is currently taking its lead from, when the engine has not
+        /// named a Captain itself. See <see cref="LeaderOf"/>.
+        /// </summary>
+        private static readonly Dictionary<Formation, Agent> ActingLeader = new Dictionary<Formation, Agent>();
+
         public static void Reset()
         {
             _shocks = 0;
@@ -66,6 +72,7 @@ namespace TacticalWarfareAI.Combat
             _flanked = 0;
             _steadied = 0;
             NextPassByTeam.Clear();
+            ActingLeader.Clear();
             _scratch.Clear();
         }
 
@@ -99,12 +106,15 @@ namespace TacticalWarfareAI.Combat
 
             // Losing the man giving the orders is a different order of event: it is felt by the
             // whole formation at once, wherever they are standing.
-            bool wasCaptain = formation != null && ReferenceEquals(formation.Captain, fallen);
-            if (wasCaptain)
+            if (WasLeading(formation, fallen))
             {
                 ApplyToFormation(formation, -TwaSettings.CaptainLossMoraleHit);
                 _captainLosses++;
             }
+
+            // Whoever led this formation, the next beat must look again — the man we were
+            // steadying them from may be the one who just fell.
+            if (formation != null) ActingLeader.Remove(formation);
 
             float radius = TwaSettings.CasualtyShockRadius;
             if (radius <= 0f || TwaSettings.CasualtyMoraleHit <= 0f) return;
@@ -222,8 +232,8 @@ namespace TacticalWarfareAI.Combat
         /// </summary>
         private static void ApplyCaptainSteadying(Formation f)
         {
-            Agent captain = f.Captain;
-            if (captain == null || !captain.IsActive() || !captain.IsHuman) return;
+            Agent captain = LeaderOf(f);
+            if (captain == null) return;
 
             Vec2 where = captain.Position.AsVec2;
             float radius = TwaSettings.CaptainSteadyRadius;
@@ -248,6 +258,105 @@ namespace TacticalWarfareAI.Combat
                 AddMorale(a, gain);
                 _steadied++;
             }
+        }
+
+        // ------------------------------------------------------------------ who leads
+        /// <summary>
+        /// The man this formation takes its lead from — <c>Formation.Captain</c> when the engine
+        /// has named one, otherwise the best soldier standing in it.
+        ///
+        /// WHY THE FALLBACK EXISTS. Both halves of the captain mechanic read exactly zero across
+        /// two full battles: <c>steadied</c> and <c>captainLosses</c>, while every other counter
+        /// in this same feature moved thousands of times. Custom battles do not assign a Captain
+        /// unless a hero is leading, so <c>f.Captain</c> was null and both branches were skipped
+        /// entirely.
+        ///
+        /// That left feature 11 running on its drain half alone: 11,097 morale shocks applied in
+        /// one battle and not a single point given back. Reported from the battlefield as "the
+        /// morale is very strong" — which it was not. It was missing its counterweight.
+        ///
+        /// It is also the historically right answer. Formations did not dissolve because the
+        /// named commander fell; somebody senior took over, and men steadied on whoever was
+        /// visibly in charge. A veteran holding the line IS the captain as far as the men beside
+        /// him are concerned.
+        ///
+        /// COST. Cached per formation and only re-scanned when the man we picked is gone, so the
+        /// scan is rare — once per formation per battle in the common case, and again after each
+        /// leader falls. The dictionary is keyed by Formation, which is stable for a mission and
+        /// cleared in Reset.
+        /// </summary>
+        private static Agent LeaderOf(Formation f)
+        {
+            if (f == null) return null;
+
+            // The engine's own answer always wins when it has one.
+            Agent named = f.Captain;
+            if (named != null && named.IsActive() && named.IsHuman) return named;
+
+            Agent acting;
+            if (ActingLeader.TryGetValue(f, out acting) &&
+                acting != null && acting.IsActive() && acting.IsHuman &&
+                ReferenceEquals(acting.Formation, f))
+            {
+                return acting;
+            }
+
+            acting = FindBestSoldier(f);
+            ActingLeader[f] = acting;   // stored even when null: an empty formation is not rescanned
+            return acting;
+        }
+
+        /// <summary>
+        /// Was this man the one the formation was taking its lead from?
+        ///
+        /// THE PLAYER IS DELIBERATELY EXCLUDED FROM THE STAND-IN CASE, and this is a judgement
+        /// call worth stating rather than burying. The stand-in leader exists to give back the
+        /// steadying half that was missing — not to invent a new penalty. David's report was
+        /// that his army broke the moment he died; making his own death newly cost his formation
+        /// CaptainLossMoraleHit would land a fresh punishment on the exact symptom he raised,
+        /// as a side effect of a fix aimed at something else.
+        ///
+        /// He can still steady his men by standing with them (LeaderOf accepts him), and if the
+        /// engine names him Captain outright the original behaviour applies untouched. To make a
+        /// player's death cost the formation as much as any other leader's, delete the
+        /// IsPlayerControlled test below — the rest of the mechanism already handles it.
+        /// </summary>
+        private static bool WasLeading(Formation formation, Agent fallen)
+        {
+            if (formation == null || fallen == null) return false;
+
+            if (ReferenceEquals(formation.Captain, fallen)) return true;
+
+            if (fallen.IsPlayerControlled) return false;
+
+            Agent acting;
+            return ActingLeader.TryGetValue(formation, out acting) && ReferenceEquals(acting, fallen);
+        }
+
+        /// <summary>The highest-tier living man in the formation. Ties go to whoever comes first.</summary>
+        private static Agent FindBestSoldier(Formation f)
+        {
+            _bestSoldier = null;
+            _bestTier = int.MinValue;
+            f.ApplyActionOnEachUnit(ConsiderForLeader, null);
+            return _bestSoldier;
+        }
+
+        private static Agent _bestSoldier;
+        private static int _bestTier;
+
+        /// <summary>Allocated once; a lambda here would allocate on every rescan. Main thread only.</summary>
+        private static readonly System.Action<Agent> ConsiderForLeader = ConsiderAgentForLeader;
+
+        private static void ConsiderAgentForLeader(Agent a)
+        {
+            if (a == null || !a.IsActive() || !a.IsHuman) return;
+
+            int tier = TroopTier.TierOf(a);
+            if (tier <= _bestTier) return;
+
+            _bestTier = tier;
+            _bestSoldier = a;
         }
 
         // ------------------------------------------------------------------ helpers

@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.IO;
+using System.Reflection;
 using HarmonyLib;
 using TacticalWarfareAI.Core;
 using TacticalWarfareAI.Missions;
@@ -24,7 +25,7 @@ namespace TacticalWarfareAI
             base.OnSubModuleLoad();
 
             TwaLog.Initialize();
-            TwaLog.Info("Tactical Warfare AI v1.3.0 loading.");
+            TwaLog.Info("Tactical Warfare AI v2.5.1 loading.");
             TwaSettings.Load(ResolveModuleDataDirectory());
 
             if (TwaSettings.EnableCombatFatigue && !TwaSettings.EnableMeleeSkillScaling)
@@ -32,6 +33,66 @@ namespace TacticalWarfareAI
                 TwaLog.Info("EnableCombatFatigue has no effect while EnableMeleeSkillScaling " +
                             "is false: fatigue works by lowering that feature's skill factor.");
             }
+
+            LogEnabledFeatures();
+        }
+
+        /// <summary>
+        /// Writes which features are on at startup, so the log explains itself.
+        ///
+        /// Without this, anyone reading a log — including whoever wrote the mod, six months on —
+        /// has to open the config file to know whether a zero counter means "switched off" or
+        /// "switched on and never fired". Those are completely different problems and the log
+        /// should not require a second document to tell them apart. Two settings in particular
+        /// are OFF by default after failing in a real battle, and a reader who does not know that
+        /// will waste time hunting for why they do nothing.
+        /// </summary>
+        private static void LogEnabledFeatures()
+        {
+            var on = new System.Text.StringBuilder();
+            var off = new System.Text.StringBuilder();
+
+            Append(on, off, TwaSettings.EnableFormationIntelligence, "1 formations");
+            Append(on, off, TwaSettings.EnableMeleeSkillScaling, "2 skill");
+            Append(on, off, TwaSettings.EnableTargetPrioritization, "3 targeting");
+            Append(on, off, TwaSettings.EnableSpacingControl, "4 spacing");
+            Append(on, off, TwaSettings.EnableCombatFatigue, "5 fatigue");
+            Append(on, off, TwaSettings.EnablePositioning, "6 positioning");
+            Append(on, off, TwaSettings.EnableArcherSpread, "6c archers-loose");
+            Append(on, off, TwaSettings.EnableArcherUnblock, "6d archers-nudge");
+            Append(on, off, TwaSettings.EnableFireDiscipline, "7 fire-discipline");
+            Append(on, off, TwaSettings.EnableSiegeFireDiscipline, "7s sieges");
+            Append(on, off, TwaSettings.EnableWeaponChoice, "8 weapon-choice");
+            Append(on, off, TwaSettings.EnableCombatHesitation, "9 hesitation");
+            Append(on, off, TwaSettings.EnableOpponentReading, "10 opponent-reading");
+            Append(on, off, TwaSettings.EnableMoraleShock, "11 morale");
+            Append(on, off, TwaSettings.EnableCavalryCycle, "12 cavalry-cycle");
+            Append(on, off, TwaSettings.EnableAntiCavalrySpear, "13 spear-vs-horse");
+            Append(on, off, TwaSettings.EnableEngagementPairing, "14 pairing");
+            Append(on, off, TwaSettings.EnableCavalryRouting, "15 cav-routing");
+            Append(on, off, TwaSettings.EnableCrowdRelief, "16 elbow-room");
+            Append(on, off, TwaSettings.EnablePhysicalFatigue, "17 tired-body");
+            Append(on, off, TwaSettings.EnableRangedSkill, "18 marksmanship");
+            Append(on, off, TwaSettings.EnableBraceAgainstCavalry, "19 brace");
+            Append(on, off, TwaSettings.EnableWeaponAwareArrangement, "20 weapon-arrangement");
+            Append(on, off, TwaSettings.EnableDirectedCharge, "21 aimed-line");
+            Append(on, off, TwaSettings.EnableShieldStance, "22 shield-stance");
+            Append(on, off, TwaSettings.EnableBoundaryAwarePositions, "23 map-edge");
+            Append(on, off, TwaSettings.EnableSkirmishHold, "24 throw-first");
+            Append(on, off, TwaSettings.EnableComposure, "25 composure");
+            Append(on, off, TwaSettings.EnableAttackOnDecide, "attack-on-decide");
+            Append(on, off, TwaSettings.EnableDifficultyScaling, "difficulty-scaling");
+
+            TwaLog.Info("Features ON:  " + on);
+            if (off.Length > 0) TwaLog.Info("Features OFF: " + off);
+        }
+
+        private static void Append(System.Text.StringBuilder on, System.Text.StringBuilder off,
+                                   bool enabled, string label)
+        {
+            System.Text.StringBuilder target = enabled ? on : off;
+            if (target.Length > 0) target.Append(", ");
+            target.Append(label);
         }
 
         /// <summary>
@@ -50,7 +111,7 @@ namespace TacticalWarfareAI
             _patchesApplied = true;
 
             // MCM registration goes first so menu values are live before anything reads them.
-            // Its failure mode is "MCM is not installed", which is supported, not fatal —
+            // Its failure mode is "MCM is not installed", which is supported, not fatal â€”
             // hence a separate try/catch from the patches.
             try
             {
@@ -117,8 +178,59 @@ namespace TacticalWarfareAI
                 new HarmonyMethod(AccessTools.Method(typeof(TacticComponentPatch),
                                                      nameof(TacticComponentPatch.TickOccasionallyFinalizer))));
 
+            // FEATURE 22 — shield posture by rank. A plain static method, so no subclass walk is
+            // needed: there is exactly one body, and PatchAllImplementations would be ceremony.
+            // Postfix only; it adjusts the engine's answer rather than replacing it.
+            int shieldPatches = 0;
+            try
+            {
+                MethodInfo shieldTarget = AccessTools.Method(
+                    typeof(ArrangementOrder), "GetShieldDirectionOfUnit",
+                    new[] { typeof(Formation), typeof(Agent), typeof(ArrangementOrder.ArrangementOrderEnum) });
+
+                if (shieldTarget != null)
+                {
+                    _harmony.Patch(shieldTarget, null, new HarmonyMethod(
+                        AccessTools.Method(typeof(ShieldStancePatch),
+                                           nameof(ShieldStancePatch.GetShieldDirectionOfUnitPostfix))));
+                    shieldPatches = 1;
+                }
+                else
+                {
+                    TwaLog.Error("ArrangementOrder.GetShieldDirectionOfUnit not found; feature 22 is inert.");
+                }
+            }
+            catch (Exception e)
+            {
+                // Wrapped separately so a failure here cannot take the rest of the mod with it:
+                // the two patches above are what features 1-21 depend on.
+                TwaLog.Error("Could not patch GetShieldDirectionOfUnit; feature 22 is inert.", e);
+            }
+
+            // FEATURE 23 — refuse ground with its back to the map edge. Patched across every
+            // implementation because TacticDefensiveLine is not the only tactic that picks
+            // tactical positions, and a mod may add more.
+            int positionPatches = 0;
+            try
+            {
+                positionPatches = HarmonyTargets.PatchAllImplementations(
+                    _harmony,
+                    typeof(TacticComponent),
+                    "IsTacticalPositionEligible",
+                    new[] { typeof(TacticalPosition) },
+                    null,
+                    new HarmonyMethod(AccessTools.Method(typeof(TacticalPositionPatch),
+                                                         nameof(TacticalPositionPatch.IsTacticalPositionEligiblePostfix))));
+            }
+            catch (Exception e)
+            {
+                TwaLog.Error("Could not patch IsTacticalPositionEligible; feature 23 is inert.", e);
+            }
+
             TwaLog.Info("Harmony ready: " + statPatches + " stat-model implementation(s), " +
-                        tacticPatches + " tactic implementation(s) patched.");
+                        tacticPatches + " tactic implementation(s), " +
+                        shieldPatches + " shield-stance patch(es), " +
+                        positionPatches + " tactical-position patch(es).");
 
             LogForeignPatches();
         }
@@ -171,7 +283,7 @@ namespace TacticalWarfareAI
 
         /// <summary>
         /// Registers the scheduler that drives FEATURE 3 (targeting) and FEATURE 4 (spacing).
-        /// Only real combat missions get it — conversations, the arena lobby, hideout intros and
+        /// Only real combat missions get it â€” conversations, the arena lobby, hideout intros and
         /// the character-creation scenes have nothing for it to do.
         /// </summary>
         public override void OnMissionBehaviorInitialize(Mission mission)
@@ -183,7 +295,7 @@ namespace TacticalWarfareAI
             // The mission logic registered below is the only thing that resets every controller
             // between battles, so this gate has to be the widest one in the codebase. It used
             // to be a hand-written list of flags and it was twice missing a newly added feature
-            // — see TwaSettings.AnyFeatureEnabled for why that list no longer lives here.
+            // â€” see TwaSettings.AnyFeatureEnabled for why that list no longer lives here.
             if (!TwaSettings.AnyFeatureEnabled) return;
 
             AgentStatCalculateModelPatch.ResetSession();

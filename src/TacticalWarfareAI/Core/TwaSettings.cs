@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 
 namespace TacticalWarfareAI.Core
 {
@@ -36,8 +37,8 @@ namespace TacticalWarfareAI.Core
 
         // ------------------------------------------------------------- feature routing
         //
-        // These three properties exist because the alternative — a hand-written list of flags
-        // at each place that has to decide whether to do any work — produced the same defect
+        // These three properties exist because the alternative â€” a hand-written list of flags
+        // at each place that has to decide whether to do any work â€” produced the same defect
         // twice: a feature was added, one of the lists was not updated, and that feature was
         // silently dead whenever it was the only one enabled. Nothing logged, nothing crashed,
         // the counter simply stayed at zero.
@@ -48,7 +49,7 @@ namespace TacticalWarfareAI.Core
 
         /// <summary>
         /// Any feature at all. Gates registering the mission logic, which is what resets every
-        /// controller between battles — so this must stay a superset of the other two, or a
+        /// controller between battles â€” so this must stay a superset of the other two, or a
         /// controller's statics would carry the previous battle's clock into the next one.
         /// </summary>
         public static bool AnyFeatureEnabled
@@ -71,7 +72,9 @@ namespace TacticalWarfareAI.Core
                     || EnableCombatHesitation       // 9
                     || EnableOpponentReading        // 10
                     || EnableAntiCavalrySpear       // 13
-                    || EnableEngagementPairing;     // 14
+                    || EnableEngagementPairing      // 14
+                    || EnableCrowdRelief            // 16
+                    || EnableComposure;             // 25
             }
         }
 
@@ -84,9 +87,13 @@ namespace TacticalWarfareAI.Core
             get
             {
                 return EnableFormationIntelligence  // 1
-                    || EnableSpacingControl         // 4 — its formation half runs on this beat
+                    || EnableSpacingControl         // 4 â€” its formation half runs on this beat
                     || EnablePositioning            // 6
                     || EnableFireDiscipline         // 7
+                    || EnableBraceAgainstCavalry    // 19
+                    || EnableWeaponAwareArrangement // 20
+                    || EnableDirectedCharge         // 21
+                    || EnableSkirmishHold           // 24
                     || EnableMoraleShock            // 11
                     || EnableCavalryCycle;          // 12
             }
@@ -165,7 +172,7 @@ namespace TacticalWarfareAI.Core
         /// <summary>
         /// Reference weapon reach in METRES that maps to a spacing factor of 1.0. 1.10 m is an
         /// arming sword. Metres, not centimetres: the engine's GetRealWeaponLength() returns
-        /// metres, and this was 110 for a long time — which silently clamped every weapon in
+        /// metres, and this was 110 for a long time â€” which silently clamped every weapon in
         /// the game to the minimum spacing.
         /// </summary>
         public static float ReferenceWeaponReach = 1.10f;
@@ -229,6 +236,39 @@ namespace TacticalWarfareAI.Core
         /// <summary>Seconds a formation commits to an ordered position before reconsidering.</summary>
         public static float PositionCommitSeconds = 8f;
 
+        // --- 6c: archers stand loose and wide -------------------------------------------
+        /// <summary>
+        /// Sub-switch: put AI foot archers in a loose, wide arrangement instead of the packed
+        /// block the native commander gives them. Separating the FORMATIONS from each other was
+        /// only half of "the archers bunch up" â€” this is the other half, the men inside one
+        /// formation. Taken from Realistic Battle Mod, which does exactly this and nothing more
+        /// elaborate: ArrangementOrderLoose + FormOrderWide.
+        /// </summary>
+        public static bool EnableArcherSpread = true;
+
+        // --- 6d: archers step forward when they cannot shoot ----------------------------
+        /// <summary>
+        /// Sub-switch: when a formation of archers has gone quiet for too long, walk it a short
+        /// way forward and keep doing so until it starts loosing again.
+        ///
+        /// The trick is that it never asks WHY they cannot shoot â€” a hill, their own front rank,
+        /// a bad angle. It only notices that they are not shooting. RBM does the same, and it is
+        /// the reason their archers never stand around uselessly.
+        /// </summary>
+        public static bool EnableArcherUnblock = true;
+
+        /// <summary>Seconds since a man last loosed before he counts as silent.</summary>
+        public static float ArcherIdleFireSeconds = 12f;
+
+        /// <summary>Fraction (0..1) of the formation that must be silent before it is judged blocked.</summary>
+        public static float ArcherSilentRatio = 0.65f;
+
+        /// <summary>How far (m) a blocked formation steps towards the enemy each time.</summary>
+        public static float ArcherNudgeDistance = 10f;
+
+        /// <summary>Seconds between nudges, so a blocked formation creeps rather than sprints.</summary>
+        public static float ArcherNudgeCommitSeconds = 5f;
+
         /// <summary>Radius (m) the main infantry line scans when anchoring defensively.</summary>
         public static float DefendHighGroundRadius = 40f;
 
@@ -245,11 +285,37 @@ namespace TacticalWarfareAI.Core
         /// <summary>Fraction of real missile range beyond which a firing formation stops. Must exceed EffectiveRangeFraction (that gap is the hysteresis).</summary>
         public static float HoldFireRangeFraction = 0.85f;
 
+        /// <summary>
+        /// Let feature 7 run in sieges as well as field battles.
+        ///
+        /// The controller used to bail out of every siege, which meant the mod's fire discipline
+        /// was absent from exactly the fight where it matters most: archers on a wall shooting
+        /// into their own men at a breach, emptying quivers at a formation still crossing the
+        /// field, or spreading four formations' fire across four targets instead of breaking
+        /// one. Nothing in the logic assumes open ground â€” it works in ranges and formation
+        /// positions, and a siege has both.
+        ///
+        /// NOT YET OBSERVED IN A SIEGE. Everything else in this mod earned its place by moving a
+        /// counter in a real battle; this has not had that test.
+        /// </summary>
+        public static bool EnableSiegeFireDiscipline = true;
+
         /// <summary>Sub-switch: concentrate the whole team's missile weight on one formation.</summary>
         public static bool EnableFocusFire = true;
 
         /// <summary>Score bonus applied to agents belonging to the team's focus formation.</summary>
         public static float FocusFireBonus = 45f;
+
+        /// <summary>
+        /// How much a shield held towards the archer discourages picking that man as a target.
+        ///
+        /// This was a hardcoded 70, which made it a veto rather than a preference: a shielded
+        /// man at 15 m scored below a rider at 100 m, so archers reached past the enemy in front
+        /// of them for someone they often could not hit, and then stood there. Real archers did
+        /// not audition for the cleanest shot â€” they loosed volleys and kept loosing. Kept as a
+        /// mild nudge, not a refusal.
+        /// </summary>
+        public static float ShieldedTargetPenalty = 15f;
 
         /// <summary>A new focus must beat the current one by this much before the team switches.</summary>
         public static float FocusSwitchHysteresis = 35f;
@@ -385,8 +451,21 @@ namespace TacticalWarfareAI.Core
         /// <summary>Below this average speed (m/s) while in contact, the charge has spent itself.</summary>
         public static float SpentChargeSpeed = 2.2f;
 
-        /// <summary>Distance (m) to the nearest enemy formation that counts as being in contact.</summary>
-        public static float CavalryContactDistance = 12f;
+        /// <summary>
+        /// Fraction (0..1) of a squadron's riders that must be trading blows before the charge
+        /// counts as bogged down. Replaces the old CavalryContactDistance ring, which measured
+        /// centre-to-centre distance between two formations and therefore almost never tripped:
+        /// blocks locked in a melee still have their centres far apart. Low = pulls back at the
+        /// first resistance, high = only when truly stuck.
+        /// </summary>
+        public static float CavalryMeleeRatio = 0.25f;
+
+        /// <summary>
+        /// How many seconds back to look at Agent.LastMeleeAttackTime / LastMeleeHitTime when
+        /// deciding whether a rider is currently in a fight. Too short and a man between swings
+        /// reads as free; too long and a squadron that already broke clean still reads as stuck.
+        /// </summary>
+        public static float MeleeRecencySeconds = 6f;
 
         /// <summary>Seconds after a charge starts before it may be judged spent.</summary>
         public static float ChargeGracePeriod = 6f;
@@ -403,8 +482,373 @@ namespace TacticalWarfareAI.Core
         /// <summary>Give up on reaching the rally point after this many seconds and re-form anyway.</summary>
         public static float MaxWithdrawSeconds = 20f;
 
-        /// <summary>Local enemy/ally power ratio below which this is a pursuit, not a stalled charge. Never interrupt a pursuit.</summary>
-        public static float PursuitPowerRatio = 0.45f;
+        // ------------------------------------------- feature 17: tiredness in the body
+        /// <summary>Sub-switch of feature 5: fatigue also slows the swing, the step and the reload.</summary>
+        public static bool EnablePhysicalFatigue = true;
+
+        /// <summary>Master dial, 0..1. How much of the physical fatigue effect is applied at all.</summary>
+        public static float PhysicalFatigueStrength = 0.7f;
+
+        /// <summary>
+        /// Fraction of swing speed that survives at zero stamina. HELD HIGH DELIBERATELY: slow
+        /// swings were reported as the single worst-feeling thing this mod ever did, so this is
+        /// the number to raise towards 1.0 first if combat starts feeling sluggish again.
+        /// </summary>
+        public static float FatigueSwingFloor = 0.85f;
+
+        /// <summary>Fraction of weapon handling and reload speed that survives at zero stamina.</summary>
+        public static float FatigueHandlingFloor = 0.75f;
+
+        /// <summary>Fraction of movement speed that survives at zero stamina. Punished least.</summary>
+        public static float FatigueMoveFloor = 0.90f;
+
+        // ------------------------------------------- AIAttackOnDecideChance
+        /// <summary>
+        /// Whether to write AIAttackOnDecideChance at all â€” the engine field deciding whether a
+        /// man acts on a given beat rather than what he does once he has decided.
+        ///
+        /// OFF BY DEFAULT AFTER A FAILED EXPERIMENT. Realistic Battle Mod runs 0.10-0.15 here and
+        /// its combat is praised for being patient; this mod tried a supposedly safer 0.15-0.35
+        /// and combat still collapsed into two ranks waiting for each other. The reason is that
+        /// RBM has no hesitation feature and this mod does (feature 9), so the two stack. To
+        /// revisit this, weaken feature 9 FIRST, then raise these numbers gradually.
+        /// </summary>
+        public static bool EnableAttackOnDecide = false;
+
+        /// <summary>Attack-on-decide chance for an unskilled man. Higher = more willing to act.</summary>
+        public static float AttackOnDecideMin = 0.35f;
+
+        /// <summary>Attack-on-decide chance for a fully skilled man.</summary>
+        public static float AttackOnDecideMax = 0.70f;
+
+        // ------------------------------------------- feature 18: ranged skill
+        /// <summary>Master switch: archer accuracy and rate of fire scale with the man's skill.</summary>
+        public static bool EnableRangedSkill = true;
+
+        /// <summary>How far towards the mod's curve to pull the engine's ranged values, 0..1.</summary>
+        public static float RangedSkillStrength = 0.8f;
+
+        // ------------------------------------------- combat difficulty
+        /// <summary>
+        /// Multiplier applied to every skill-derived knob, taken from the player's own combat
+        /// difficulty setting. Without it the mod ignored a slider the player deliberately moved.
+        ///
+        /// READ BY REFLECTION, ON PURPOSE. CampaignOptions lives in TaleWorlds.CampaignSystem,
+        /// which this project deliberately does not reference: TWA is a mission-level mod and
+        /// must keep working in custom battles, the training field and multiplayer, where no
+        /// campaign exists at all. Taking a hard reference for one enum would couple the whole
+        /// mod to the campaign assembly for no gain.
+        ///
+        /// Resolved ONCE and cached. Reflection per agent per stat refresh would be exactly the
+        /// kind of hidden per-frame cost the diagnostic tool was built to hunt down.
+        /// </summary>
+        public static float DifficultyFactor()
+        {
+            if (!EnableDifficultyScaling) return 1f;
+            if (!_difficultyResolved) ResolveDifficulty();
+            return _difficultyFactor;
+        }
+
+        private static bool _difficultyResolved;
+        private static float _difficultyFactor = 1f;
+
+        /// <summary>Call when a mission starts, so a difficulty changed between battles is picked up.</summary>
+        public static void InvalidateDifficulty()
+        {
+            _difficultyResolved = false;
+            _difficultyFactor = 1f;
+        }
+
+        private static void ResolveDifficulty()
+        {
+            _difficultyResolved = true;
+            _difficultyFactor = 1f; // no campaign, or anything unexpected: full difficulty
+
+            try
+            {
+                Type options = Type.GetType(
+                    "TaleWorlds.CampaignSystem.CampaignOptions, TaleWorlds.CampaignSystem", false);
+                if (options == null) return;
+
+                PropertyInfo prop = options.GetProperty("CombatAIDifficulty",
+                    BindingFlags.Public | BindingFlags.Static);
+                if (prop == null) return;
+
+                object value = prop.GetValue(null, null);
+                if (value == null) return;
+
+                // Compared by name rather than by casting to the enum type, which would need the
+                // reference this method exists to avoid.
+                string name = value.ToString();
+                if (name == "Easy")   { _difficultyFactor = EasySkillFactor;   return; }
+                if (name == "Normal") { _difficultyFactor = NormalSkillFactor; return; }
+                // Hard / Realistic: the mod's own curve, untouched.
+            }
+            catch
+            {
+                // A missing campaign is the normal case in a custom battle, not a fault.
+            }
+        }
+
+        /// <summary>
+        /// Master switch for reading the player's combat difficulty at all.
+        ///
+        /// OFF BY DEFAULT, and that is a deliberate safety choice rather than an oversight. This
+        /// multiplier scales the skill input shared by features 2, 9, 10, 17 and 18 at once, so
+        /// switching it on quietly retunes combat that has already been tested and accepted â€” on
+        /// Normal every soldier on the field would suddenly fight at 85% of the skill he had
+        /// yesterday, with no other change to explain it. Turn it on knowingly, and re-test.
+        /// </summary>
+        public static bool EnableDifficultyScaling = false;
+
+        /// <summary>Skill multiplier on Easy combat difficulty.</summary>
+        public static float EasySkillFactor = 0.70f;
+
+        /// <summary>Skill multiplier on Normal combat difficulty.</summary>
+        public static float NormalSkillFactor = 0.85f;
+
+        // ------------------------------------------- feature 25: composure
+        /// <summary>
+        /// Master switch for posture â€” balance and composure inside a single exchange, as
+        /// distinct from feature 5's stamina, which is endurance across a battle.
+        /// </summary>
+        public static bool EnableComposure = true;
+
+        /// <summary>Posture every man has before skill and armour are counted.</summary>
+        public static float PostureBase = 30f;
+
+        /// <summary>Posture added at full melee competence. Deliberately the largest term.</summary>
+        public static float PostureFromSkill = 80f;
+
+        /// <summary>Posture added per unit of armour weight. Mass is what keeps a man upright.</summary>
+        public static float PostureFromArmour = 1f;
+
+        /// <summary>
+        /// Posture recovered per second while somebody is on him.
+        ///
+        /// Not zero: a man does catch some of his balance between blows. Much lower than the
+        /// resting rate, because the whole point of the feature is that stepping back pays.
+        /// </summary>
+        public static float PostureRegenEngaged = 2f;
+
+        /// <summary>Posture recovered per second with nobody on him. He is getting his breath back.</summary>
+        public static float PostureRegenResting = 9f;
+
+        /// <summary>Posture spent swinging.</summary>
+        public static float PostureSwingCost = 4f;
+
+        /// <summary>Posture spent taking a blow on the shield.</summary>
+        public static float PostureShieldBlockCost = 9f;
+
+        /// <summary>
+        /// Posture spent turning a blow with the weapon. Cheaper than a shield block on purpose:
+        /// a parry is the skilled answer and should be rewarded, which is also how RBM models it.
+        /// </summary>
+        public static float PostureParryCost = 6f;
+
+        /// <summary>Posture spent per point of damage actually taken.</summary>
+        public static float PostureHitCostPerDamage = 0.30f;
+
+        /// <summary>
+        /// Below this fraction of his own maximum, a man is visibly off balance: he presses less
+        /// and gives ground more. This is the threshold feature 9 reads.
+        /// </summary>
+        public static float ComposureThreshold = 0.5f;
+
+        /// <summary>
+        /// How much of his aggression survives at zero posture. Never zero: a man off balance is
+        /// cautious, not paralysed, and this mod has twice made combat too passive already.
+        /// </summary>
+        public static float ComposureAggressionFloor = 0.55f;
+
+        /// <summary>How much extra guard a man off balance puts up.</summary>
+        public static float ComposureGuardCeiling = 1.30f;
+
+        /// <summary>
+        /// Score bonus feature 3 gives an opponent whose posture is broken.
+        ///
+        /// This is the mod's own addition and RBM has no equivalent: pressing the man who is off
+        /// balance is how real fights end, and without it the melee picks targets as though every
+        /// enemy were equally ready.
+        /// </summary>
+        public static float BrokenPostureTargetBonus = 40f;
+
+        // ------------------------------------------- feature 24: throw first, then close
+        /// <summary>
+        /// Skirmishers hold at throwing distance and empty their javelins before closing.
+        ///
+        /// They did not charge with a bundle of javelins on their back: they closed to throwing
+        /// distance, threw everything they carried, and only then went in. The game runs them
+        /// straight into contact, where a javelin is dead weight.
+        /// </summary>
+        public static bool EnableSkirmishHold = true;
+
+        /// <summary>Fraction (0..1) of the men who must still be carrying something to throw.</summary>
+        public static float SkirmishThrowerRatio = 0.4f;
+
+        /// <summary>
+        /// Fraction of the formation's OWN missile range within which holding is worth anything.
+        ///
+        /// Must stay at or below feature 7's <see cref="EffectiveRangeFraction"/>, or the two
+        /// combine into a dead feature: this one halts the skirmishers, and feature 7 then
+        /// forbids them to throw from where they were halted. A flat distance was tried first and
+        /// produced exactly that.
+        /// </summary>
+        public static float SkirmishRangeFraction = 0.85f;
+
+        /// <summary>Closer than this (m), stopping only invites the charge â€” let them close.</summary>
+        public static float SkirmishMinDistance = 12f;
+
+        /// <summary>How long a hold lasts before the formation is handed back to its own tactic.</summary>
+        public static float SkirmishHoldSeconds = 8f;
+
+        // ------------------------------------------- feature 23: not with its back to the wall
+        /// <summary>
+        /// The defensive tactic refuses ground too close to the edge of the battlefield.
+        ///
+        /// It scores ground on slope, width and cover and is entirely blind to the boundary, so
+        /// it will anchor a line a few metres from the edge â€” where the formation has nowhere to
+        /// fall back to, no room to re-form after a charge goes through it, and a wing pinned
+        /// against an invisible wall. Fighting with your back to an obstacle is a real tactic,
+        /// but only when the obstacle protects you; the map boundary protects nobody.
+        /// </summary>
+        public static bool EnableBoundaryAwarePositions = true;
+
+        /// <summary>
+        /// Clear ground (m) a tactical position must have behind it, before the formation's own
+        /// half-width is added on top.
+        /// </summary>
+        public static float BoundaryClearance = 60f;
+
+        /// <summary>
+        /// Seconds during which the same tactical position, once turned down, is accepted if the
+        /// engine offers it again.
+        ///
+        /// This is a safety valve rather than a tuning knob. The defensive tactic re-runs its
+        /// whole position search â€” two LINQ queries with a ToList over every position and region
+        /// on the map â€” whenever its current choice is judged ineligible, and it leaves the choice
+        /// unchanged if nothing qualifies. On a map where everything is near the edge, rejecting
+        /// would put the engine in that search loop on every tick for the rest of the battle.
+        /// Turning a position down once, and accepting it if the engine insists, ends the loop
+        /// after two searches.
+        /// </summary>
+        public static float BoundaryRetryWindow = 20f;
+
+        // ------------------------------------------- feature 22: the shield goes where the danger is
+        /// <summary>
+        /// In a shield wall, the front rank covers forward, the men on the open ends of the line
+        /// cover that flank, and â€” see below â€” the interior ranks lift their shields when arrows
+        /// are falling.
+        ///
+        /// The engine hands every man in a wall the same posture, which is why a Bannerlord
+        /// shield wall never looks like one. Only acts inside an actual shield wall; outside one
+        /// the engine's own choice is usually right.
+        /// </summary>
+        public static bool EnableShieldStance = true;
+
+        /// <summary>
+        /// Interior ranks under fire raise shields overhead. This is the testudo, and it is the
+        /// most recognisable thing a disciplined formation ever did. Separate switch because it
+        /// is the one part that could look wrong if the engine's animations disagree.
+        /// </summary>
+        public static bool EnableOverheadShields = true;
+
+        /// <summary>How heavily a formation must be under fire before the interior ranks cover up.</summary>
+        public static float OverheadShieldFireRatio = 0.15f;
+
+        /// <summary>
+        /// How many files in from either end of the line still count as "could be the flank".
+        ///
+        /// This bounds a cost, not a behaviour. The engine's neighbour lookup walks column by
+        /// column and is called per unit; asking it for every man in a wall is unbounded work.
+        /// A margin of a couple of files covers the gaps that casualties open up. Raise it if
+        /// heavily-thinned formations stop covering their flank; lower it to spend less.
+        /// </summary>
+        public static int ShieldEdgeFiles = 2;
+
+        // ------------------------------------------- feature 21: the line is aimed
+        /// <summary>
+        /// Infantry charges an enemy formation chosen on merit rather than whichever happens to
+        /// be nearest.
+        ///
+        /// Only this mod's cavalry ever chose a target, which left horsemen picking off archers
+        /// with care while the infantry line walked into whatever block was in front of it.
+        /// Commanders aimed their line: at the weaker wing, at a formation already engaged, at
+        /// one whose flank was open.
+        /// </summary>
+        public static bool EnableDirectedCharge = true;
+
+        /// <summary>
+        /// Formations smaller than this keep following the native tactic. A handful of men sent
+        /// across the field on their own errand is a gift to the enemy.
+        /// </summary>
+        public static int DirectedChargeMinUnits = 15;
+
+        // ------------------------------------------- feature 20: arrangement follows the weapon
+        /// <summary>
+        /// A formation mostly carrying weapons that need a full arc to swing is put in open
+        /// order instead of packed shoulder to shoulder.
+        ///
+        /// The native commander arranges every infantry formation alike, and this mod only ever
+        /// loosened one in response to being SHOT AT. A block of two-handed axes and great
+        /// polearms in close order is the worst formation in the game: the men foul each other
+        /// on every stroke. Troops whose weapons needed room fought in open order, and were
+        /// never asked to lock shields they did not have.
+        /// </summary>
+        public static bool EnableWeaponAwareArrangement = true;
+
+        /// <summary>
+        /// Fraction (0..1) of the armed men who must be holding a two-handed weapon before the
+        /// formation counts as a shock formation. Counts what is IN HAND, so a formation that
+        /// swaps to spears against cavalry (feature 8) stops qualifying and tightens up again.
+        /// </summary>
+        public static float ShockWeaponRatio = 0.5f;
+
+        // ------------------------------------------- feature 19: stand and receive it
+        /// <summary>
+        /// Threatened infantry stops walking to receive a cavalry charge, instead of forming
+        /// square and continuing to advance into it.
+        /// </summary>
+        public static bool EnableBraceAgainstCavalry = true;
+
+        /// <summary>
+        /// Do not order the halt once the horses are closer than this (m). Freezing men a second
+        /// before impact helps nobody; the native charge behaviour handles that better.
+        /// </summary>
+        public static float BraceMinDistance = 25f;
+
+        /// <summary>Do not bother halting for cavalry further away than this (m).</summary>
+        public static float BraceMaxDistance = 90f;
+
+        /// <summary>
+        /// How long a halt lasts before the formation is handed back to its own tactic. Long
+        /// enough to receive the charge, short enough that a formation is not frozen for the
+        /// battle if the horses veer off.
+        /// </summary>
+        public static float BraceSeconds = 12f;
+
+        // ------------------------------------------- feature 16: elbow room
+        /// <summary>
+        /// Master switch: men packed shoulder to shoulder in a melee shoulder their own
+        /// neighbours aside to make room to swing.
+        /// </summary>
+        public static bool EnableCrowdRelief    = false;   // apagada 01-08-2026: fallo en batalla, ver el .cs
+
+        /// <summary>Radius (m) searched for crowding allies. Small on purpose â€” this is about the men touching you.</summary>
+        public static float CrowdReliefRadius = 4f;
+
+        /// <summary>How many allies within that radius (counting the man himself) before he is crowded.</summary>
+        public static int CrowdReliefMinNeighbours = 5;
+
+        /// <summary>
+        /// How far (m) he shoulders away from his neighbours. ChaosBattle, where this idea comes
+        /// from, uses 6.5 m and includes ENEMIES in the average â€” which does not make room, it
+        /// makes the man retreat. An elbow is 1.8 m.
+        /// </summary>
+        public static float CrowdReliefPush = 1.8f;
+
+        /// <summary>Seconds before the same man may be nudged again. Too short and the line stutters.</summary>
+        public static float CrowdReliefIntervalSeconds = 2.5f;
 
         // ------------------------------------------- feature 13: the spear vs the horse
         /// <summary>Polearm preference against a mounted enemy. High = the spear stays out, always.</summary>
@@ -584,13 +1028,66 @@ namespace TacticalWarfareAI.Core
                 case "CaptainSteadyRadius":     CaptainSteadyRadius     = ParseFloat(value, CaptainSteadyRadius); break;
 
                 case "SpentChargeSpeed":        SpentChargeSpeed        = ParseFloat(value, SpentChargeSpeed); break;
-                case "CavalryContactDistance":  CavalryContactDistance  = ParseFloat(value, CavalryContactDistance); break;
+                case "EnablePhysicalFatigue":   EnablePhysicalFatigue   = ParseBool(value, EnablePhysicalFatigue); break;
+                case "PhysicalFatigueStrength": PhysicalFatigueStrength = ParseFloat(value, PhysicalFatigueStrength); break;
+                case "FatigueSwingFloor":       FatigueSwingFloor       = ParseFloat(value, FatigueSwingFloor); break;
+                case "FatigueHandlingFloor":    FatigueHandlingFloor    = ParseFloat(value, FatigueHandlingFloor); break;
+                case "FatigueMoveFloor":        FatigueMoveFloor        = ParseFloat(value, FatigueMoveFloor); break;
+                case "EnableSiegeFireDiscipline": EnableSiegeFireDiscipline = ParseBool(value, EnableSiegeFireDiscipline); break;
+                case "EnableAttackOnDecide":    EnableAttackOnDecide    = ParseBool(value, EnableAttackOnDecide); break;
+                case "AttackOnDecideMin":       AttackOnDecideMin       = ParseFloat(value, AttackOnDecideMin); break;
+                case "AttackOnDecideMax":       AttackOnDecideMax       = ParseFloat(value, AttackOnDecideMax); break;
+                case "EnableRangedSkill":       EnableRangedSkill       = ParseBool(value, EnableRangedSkill); break;
+                case "RangedSkillStrength":     RangedSkillStrength     = ParseFloat(value, RangedSkillStrength); break;
+                case "EnableDifficultyScaling": EnableDifficultyScaling = ParseBool(value, EnableDifficultyScaling); break;
+                case "EasySkillFactor":         EasySkillFactor         = ParseFloat(value, EasySkillFactor); break;
+                case "NormalSkillFactor":       NormalSkillFactor       = ParseFloat(value, NormalSkillFactor); break;
+                case "EnableComposure":         EnableComposure         = ParseBool(value, EnableComposure); break;
+                case "PostureBase":             PostureBase             = ParseFloat(value, PostureBase); break;
+                case "PostureFromSkill":        PostureFromSkill        = ParseFloat(value, PostureFromSkill); break;
+                case "PostureFromArmour":       PostureFromArmour       = ParseFloat(value, PostureFromArmour); break;
+                case "PostureRegenEngaged":     PostureRegenEngaged     = ParseFloat(value, PostureRegenEngaged); break;
+                case "PostureRegenResting":     PostureRegenResting     = ParseFloat(value, PostureRegenResting); break;
+                case "PostureSwingCost":        PostureSwingCost        = ParseFloat(value, PostureSwingCost); break;
+                case "PostureShieldBlockCost":  PostureShieldBlockCost  = ParseFloat(value, PostureShieldBlockCost); break;
+                case "PostureParryCost":        PostureParryCost        = ParseFloat(value, PostureParryCost); break;
+                case "PostureHitCostPerDamage": PostureHitCostPerDamage = ParseFloat(value, PostureHitCostPerDamage); break;
+                case "ComposureThreshold":      ComposureThreshold      = ParseFloat(value, ComposureThreshold); break;
+                case "ComposureAggressionFloor": ComposureAggressionFloor = ParseFloat(value, ComposureAggressionFloor); break;
+                case "ComposureGuardCeiling":   ComposureGuardCeiling   = ParseFloat(value, ComposureGuardCeiling); break;
+                case "BrokenPostureTargetBonus": BrokenPostureTargetBonus = ParseFloat(value, BrokenPostureTargetBonus); break;
+                case "EnableSkirmishHold":      EnableSkirmishHold      = ParseBool(value, EnableSkirmishHold); break;
+                case "SkirmishThrowerRatio":    SkirmishThrowerRatio    = ParseFloat(value, SkirmishThrowerRatio); break;
+                case "SkirmishRangeFraction":   SkirmishRangeFraction   = ParseFloat(value, SkirmishRangeFraction); break;
+                case "SkirmishMinDistance":     SkirmishMinDistance     = ParseFloat(value, SkirmishMinDistance); break;
+                case "SkirmishHoldSeconds":     SkirmishHoldSeconds     = ParseFloat(value, SkirmishHoldSeconds); break;
+                case "EnableBoundaryAwarePositions": EnableBoundaryAwarePositions = ParseBool(value, EnableBoundaryAwarePositions); break;
+                case "BoundaryClearance":       BoundaryClearance       = ParseFloat(value, BoundaryClearance); break;
+                case "BoundaryRetryWindow":     BoundaryRetryWindow     = ParseFloat(value, BoundaryRetryWindow); break;
+                case "EnableShieldStance":      EnableShieldStance      = ParseBool(value, EnableShieldStance); break;
+                case "EnableOverheadShields":   EnableOverheadShields   = ParseBool(value, EnableOverheadShields); break;
+                case "OverheadShieldFireRatio": OverheadShieldFireRatio = ParseFloat(value, OverheadShieldFireRatio); break;
+                case "ShieldEdgeFiles":         ShieldEdgeFiles         = ParseInt(value, ShieldEdgeFiles); break;
+                case "EnableDirectedCharge":    EnableDirectedCharge    = ParseBool(value, EnableDirectedCharge); break;
+                case "DirectedChargeMinUnits":  DirectedChargeMinUnits  = ParseInt(value, DirectedChargeMinUnits); break;
+                case "EnableWeaponAwareArrangement": EnableWeaponAwareArrangement = ParseBool(value, EnableWeaponAwareArrangement); break;
+                case "ShockWeaponRatio":        ShockWeaponRatio        = ParseFloat(value, ShockWeaponRatio); break;
+                case "EnableBraceAgainstCavalry": EnableBraceAgainstCavalry = ParseBool(value, EnableBraceAgainstCavalry); break;
+                case "BraceMinDistance":        BraceMinDistance        = ParseFloat(value, BraceMinDistance); break;
+                case "BraceMaxDistance":        BraceMaxDistance        = ParseFloat(value, BraceMaxDistance); break;
+                case "BraceSeconds":            BraceSeconds            = ParseFloat(value, BraceSeconds); break;
+                case "EnableCrowdRelief":       EnableCrowdRelief       = ParseBool(value, EnableCrowdRelief); break;
+                case "CrowdReliefRadius":       CrowdReliefRadius       = ParseFloat(value, CrowdReliefRadius); break;
+                case "CrowdReliefMinNeighbours": CrowdReliefMinNeighbours = ParseInt(value, CrowdReliefMinNeighbours); break;
+                case "CrowdReliefPush":         CrowdReliefPush         = ParseFloat(value, CrowdReliefPush); break;
+                case "CrowdReliefIntervalSeconds": CrowdReliefIntervalSeconds = ParseFloat(value, CrowdReliefIntervalSeconds); break;
+                case "CavalryMeleeRatio":       CavalryMeleeRatio       = ParseFloat(value, CavalryMeleeRatio); break;
+                case "MeleeRecencySeconds":     MeleeRecencySeconds     = ParseFloat(value, MeleeRecencySeconds); break;
                 case "ChargeGracePeriod":       ChargeGracePeriod       = ParseFloat(value, ChargeGracePeriod); break;
                 case "WithdrawDistance":        WithdrawDistance        = ParseFloat(value, WithdrawDistance); break;
                 case "RallyArrivalTolerance":   RallyArrivalTolerance   = ParseFloat(value, RallyArrivalTolerance); break;
                 case "RallySeconds":            RallySeconds            = ParseFloat(value, RallySeconds); break;
                 case "MaxWithdrawSeconds":      MaxWithdrawSeconds      = ParseFloat(value, MaxWithdrawSeconds); break;
-                case "PursuitPowerRatio":       PursuitPowerRatio       = ParseFloat(value, PursuitPowerRatio); break;
 
                 case "AntiCavalryPolearmFavor": AntiCavalryPolearmFavor = ParseFloat(value, AntiCavalryPolearmFavor); break;
                 case "AntiCavalrySidearmFavor": AntiCavalrySidearmFavor = ParseFloat(value, AntiCavalrySidearmFavor); break;
@@ -626,6 +1123,7 @@ namespace TacticalWarfareAI.Core
                 case "HoldFireRangeFraction":   HoldFireRangeFraction   = ParseFloat(value, HoldFireRangeFraction); break;
                 case "EnableFocusFire":         EnableFocusFire         = ParseBool(value, EnableFocusFire); break;
                 case "FocusFireBonus":          FocusFireBonus          = ParseFloat(value, FocusFireBonus); break;
+                case "ShieldedTargetPenalty":   ShieldedTargetPenalty   = ParseFloat(value, ShieldedTargetPenalty); break;
                 case "FocusSwitchHysteresis":   FocusSwitchHysteresis   = ParseFloat(value, FocusSwitchHysteresis); break;
                 case "EnableFriendlyLaneCheck": EnableFriendlyLaneCheck = ParseBool(value, EnableFriendlyLaneCheck); break;
                 case "FriendlyLaneHalfWidth":   FriendlyLaneHalfWidth   = ParseFloat(value, FriendlyLaneHalfWidth); break;
@@ -638,6 +1136,12 @@ namespace TacticalWarfareAI.Core
                 case "ArcherThreatDistance":    ArcherThreatDistance    = ParseFloat(value, ArcherThreatDistance); break;
                 case "ShelterDepth":            ShelterDepth            = ParseFloat(value, ShelterDepth); break;
                 case "PositionCommitSeconds":   PositionCommitSeconds   = ParseFloat(value, PositionCommitSeconds); break;
+                case "EnableArcherSpread":      EnableArcherSpread      = ParseBool(value, EnableArcherSpread); break;
+                case "EnableArcherUnblock":     EnableArcherUnblock     = ParseBool(value, EnableArcherUnblock); break;
+                case "ArcherIdleFireSeconds":   ArcherIdleFireSeconds   = ParseFloat(value, ArcherIdleFireSeconds); break;
+                case "ArcherSilentRatio":       ArcherSilentRatio       = ParseFloat(value, ArcherSilentRatio); break;
+                case "ArcherNudgeDistance":     ArcherNudgeDistance     = ParseFloat(value, ArcherNudgeDistance); break;
+                case "ArcherNudgeCommitSeconds": ArcherNudgeCommitSeconds = ParseFloat(value, ArcherNudgeCommitSeconds); break;
                 case "DefendHighGroundRadius":  DefendHighGroundRadius  = ParseFloat(value, DefendHighGroundRadius); break;
                 case "DefendMinEnemyDistance":  DefendMinEnemyDistance  = ParseFloat(value, DefendMinEnemyDistance); break;
 

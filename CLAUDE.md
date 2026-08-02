@@ -65,6 +65,65 @@ feature put this one into a state where its trigger can never fire?*
 
 ---
 
+### 4. A counter reads as dead when you sample it wrong
+
+These counters are **rare events, not rates**, and `TakeCounters` resets them at every heartbeat.
+Reading the tail of a log — or any handful of heartbeats — makes a healthy feature look dead.
+
+**What it cost, twice in one night:** feature 7 was declared broken because `holdFire` read 0; it
+had actually fired in heartbeats 2, 15, 17 and 19 and the sample had missed all four. Feature 12
+was declared broken after 12 heartbeats at zero; it fired on the 13th. Both diagnoses were
+reported to the user as fact before being retracted.
+
+**Rule:** before calling a feature dead, sum its counter across **every** heartbeat of the
+battle, and wait for the battle to mature. `holdFire` in particular counts state CHANGES — a
+formation that is told to hold and stays holding scores 1 and then zeros forever.
+
+**Since v2.4.0 the mod does that summing itself.** At the end of every battle it prints
+`---- battle totals ----`: every counter totalled across the whole battle, then an explicit list
+of the ones that never moved once. Read that block first and the per-heartbeat lines second. A
+zero there is worth investigating; a zero in four sampled heartbeats means nothing at all.
+
+### 5. Do not copy a number from another mod without checking what you already have
+
+Realistic Battle Mod sets `AIAttackOnDecideChance` to 0.10–0.15 and its melee is admired for
+being patient. Copying that at a supposedly safer 0.15–0.35 collapsed combat into two ranks
+standing and watching each other — reported from the battlefield as "a children's game".
+
+The reason: **RBM has no hesitation feature and this mod does** (feature 9). RBM can afford those
+numbers because nothing else in RBM is also making men wait. Here they stacked.
+
+**Rule:** a value from another mod is evidence about *that* mod's whole system, not about a
+single field. Before porting one, list what in THIS mod already pushes the same behaviour.
+
+### 6. "Away from my own crowd" is "backwards" in a melee
+
+Feature 16 pushes a crushed man clear so he can swing. The first version pushed him away from the
+centroid of nearby allies — and in a fight, the centre of your own crowd is *behind* you. Every
+nudge walked him a little further out of the battle, until the two sides stood apart and stopped
+engaging entirely.
+
+This mod had already identified and criticised exactly this flaw in ChaosBattle's
+`ApplyExpansionPush` hours earlier, and then shipped it.
+
+**Rule:** any per-agent positional push must have its away-from-the-enemy component removed. He
+steps aside, never back.
+
+### 7. A feature that reacts to an absence must exclude the cases where the absence is correct
+
+Feature 6d nudges archers forward when they have gone quiet. At the start of a battle nobody has
+fired yet, so every archer read as silent, so the formation was ordered forward — and **a
+formation under a movement order does not shoot**, so it stayed silent, so it was ordered forward
+again. The archers walked the entire field instead of stopping to loose.
+
+The counter showed 2–4 nudges in every single heartbeat of the approach, and that was read as
+proof the feature worked.
+
+**Rule:** before acting on "X is not happening", establish that X *should* be happening. 6d now
+requires the enemy to be inside missile range before silence means anything.
+
+---
+
 ## Architecture, and the rules that hold it together
 
 ### Two patched methods, and only two
@@ -108,6 +167,11 @@ the stat model and overwrites it. So:
 | spacing | `SpacingController` | `SideStepBias`, `StandoffBias` |
 | weapon | `WeaponChoiceController` | `PolearmFavor`, `MeleeFavor` |
 | intent | `MeleeIntentController` | `HesitationBias`, `AggressionBias`, `GuardBias`, `CounterBias`, `IntentSideStepBias` |
+
+Feature 25's composure is **not** a fourth owner. `PostureStore` holds no intent — it is read
+inside `MeleeIntentController`, which stays the single writer of the intent group. A new feature
+that wants to modify aggression or guard does the same thing: it feeds that controller's
+calculation. It does not get its own write.
 
 **Rule:** a controller writes only its own group. If two features need the same engine property
 for different reasons, they get separate fields that compose multiplicatively — see
@@ -238,6 +302,62 @@ To push straight into the game: `dotnet build -c Release -p:DeployToGame=true`.
 
 ## Status
 
-**Features 1–5** have been observed working in a real battle. **Features 6–15 have never run in
-one.** Compiling and passing review is not evidence that a feature works — traps 1 and 2 above
-are the proof of that.
+**All 15 original features have been observed moving their counters in a real battle** — a
+1,300-agent custom field battle with cavalry and archers on both sides, zero errors.
+
+**Features 16–25 have never run in one.** Compiling and passing review is not evidence that a
+feature works; traps 1, 2 and 4 above are the proof of that.
+
+| # | Feature | Observed |
+|---|---|---|
+| 1–15 | the original set | yes, 1-Aug-2026 |
+| 16 | elbow room | counter moved, then the direction was found to be wrong and fixed — **the fix is untested** |
+| 17 | tiredness in the body | no (`tiredBodies`) |
+| 18 | marksmanship by skill | no (`rangedTuned`) |
+| 19 | stand and receive a charge | no (`bracedHalts`) |
+| 20 | arrangement follows the weapon | no (`shockLoosened`) |
+| 21 | the line is aimed | no (`directedCharges`) |
+| 22 | shield posture by rank | no (`shieldStance`) |
+| 23 | refuse ground at the map edge | no (`edgeRejects`) |
+| 24 | throw first, then close | no (`skirmishHolds`) |
+| 25 | composure | no (`postureEvents` / `offBalance`) |
+
+### Fatigue and composure are two clocks, and confusing them will produce nonsense
+
+`FatigueStore` (feature 5) runs on **minutes**: it is a man's endurance across a whole battle,
+and it barely comes back. `PostureStore` (feature 25) runs on **seconds**: it is his balance
+inside one exchange, and it comes back fast — much faster once nothing is hitting him, which is
+the whole point of the feature and the one place it departs from RBM.
+
+They are deliberately independent. A fresh man can be knocked off balance; a spent man can be
+perfectly composed and still too tired to use it. **Do not fold one into the other**, and do not
+add a third term that dampens aggression without checking these two first: `EnableAttackOnDecide`
+and feature 16's first direction both made combat visibly passive, and each was a single extra
+term of caution stacked on top of what was already there.
+
+### Two features now hold a formation still, so there is one place to ask
+
+`FormationReactionController.HoldsPosition(f)` is true while feature 19 is receiving a charge or
+feature 24 is emptying its javelins. Feature 21 and `PositioningController` both consult it before
+issuing any movement order.
+
+**Any new feature that keeps a formation stationary must be added there.** Two separate checks
+would mean the next one gets remembered in one place and forgotten in the other — which is exactly
+how feature 19 and feature 6 collided on the night they were written.
+
+Features 22 and 23 are **new Harmony targets** beyond the two this file describes below —
+`ArrangementOrder.GetShieldDirectionOfUnit` and `TacticComponent.IsTacticalPositionEligible`.
+Both are postfix-only and each is wrapped in its own try/catch so a failure cannot take down the
+two patches features 1–21 depend on. The startup line reports all four counts; a zero in the
+third or fourth position means that feature is inert and the log says why.
+
+Two things are switched **off** by default after failing in a real battle, and should not be
+switched on without re-testing: `EnableAttackOnDecide` and `EnableDifficultyScaling`. Both have
+their reasons written where the setting is defined.
+
+### Sieges
+
+Until v1.5.0 the mod did essentially nothing in a siege — four `if (!mission.IsFieldBattle)
+return;` guards switched features 6, 7, 12 and 15 off entirely. The cavalry ones are correct
+(there is no cavalry in a siege). Fire discipline and feature 4's formation-spacing half now run
+in sieges as well, which is untested and is the obvious next thing to verify.

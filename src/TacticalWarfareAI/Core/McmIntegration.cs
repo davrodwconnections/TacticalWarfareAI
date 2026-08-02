@@ -22,15 +22,20 @@ namespace TacticalWarfareAI.Core
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Register()
         {
-            // Touching Instance is what makes MCM create, register and hydrate the settings
-            // object from its saved JSON — each property setter writes into TwaSettings, so
-            // by the time this line returns the menu's values are live.
+            // Touching Instance is what makes MCM create and register the settings object.
+            //
+            // THE MENU IS READ-ONLY. Every setter in McmSettings discards its value, so MCM
+            // hydrating from its saved JSON changes nothing: the text file is the only source
+            // of truth, always. This used to be untrue, and the log line below still claimed
+            // the menu overrode the file long after that stopped being the case — which is
+            // exactly the kind of stale message that sends someone hunting a setting that was
+            // never being ignored in the first place.
             var settings = McmSettings.Instance;
             Active = settings != null;
 
             TwaLog.Info(Active
-                ? "MCM detected: settings registered in the Mod Options menu (saved menu values now override the text file)."
-                : "MCM assemblies are present but no settings instance was returned; using the text file.");
+                ? "MCM detected: features are listed in the Mod Options menu, read-only. The text file remains the only source of settings."
+                : "MCM assemblies are present but no settings instance was returned; the text file is in use either way.");
         }
     }
 }

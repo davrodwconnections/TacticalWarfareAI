@@ -11,16 +11,88 @@ who are afraid, who carry a sidearm for a reason, and who use the ground.
 
 ---
 
-## Status — v1.3.0, NO BUGS CHECKED
+## Status — v2.4.1, 24 features, 15 of them proven in battle
 
-This is a snapshot for safekeeping, not a tested release.
+* **Features 1–15 have all moved their counters in a real battle** — a 1,300-agent custom field
+  battle with cavalry and archers on both sides, zero errors in the log.
+* **Features 16–23 have never run in one.** They compile, they have been walked against every
+  feature they could collide with, and that is all that is known about them. This project's own
+  history is the reason that distinction is stated so plainly.
+* Every feature has its own switch in `ModuleData/tactical_warfare_ai.txt`, its own row on the
+  read-only MCM page, and its own counter in the log heartbeat, so a misbehaving one can be
+  isolated and switched off without touching the rest.
 
-* **Features 1–5 have been confirmed alive in a real battle** — the log's `pass stats`
-  counters moved and no errors were raised. See *Test logs* at the bottom.
-* **Features 6–15 have never run in a battle.** They compile and they have been through a
-  review, and that is all that is known about them.
-* Every feature has its own switch in `ModuleData/tactical_warfare_ai.txt` plus its own
-  counter in the log heartbeat, so a misbehaving one can be isolated and switched off.
+### The features
+
+| # | What a player sees |
+|---|---|
+| 1 | Formations react: square and circle against cavalry, shield wall under fire, a cavalry pincer |
+| 2 | Skill decides how well a man blocks, parries, feints and reads a swing |
+| 3 | Targets are chosen, not stumbled into — archers avoid facing shields, cavalry hunts archers |
+| 4 | Men are given room to swing once blades are crossed, by reach and by formation spacing |
+| 5 | Fatigue: swinging, blocking and being hit all cost stamina, and an exhausted elite fights like a recruit |
+| 6 | Archers take nearby high ground, and fall back behind their own infantry when melee closes |
+| 7 | Fire discipline: hold beyond effective range, do not shoot through your own men, concentrate the volley |
+| 8 | The right weapon for the moment — the spear comes out for the horse, the sword for the press |
+| 9 | Hesitation: lines close and stop, and the fighting happens in short violent surges by a minority |
+| 10 | Reading the opponent: cover against a spear, work the angle against a shield |
+| 11 | Morale and breaking lines, corrected for tier, local odds and fatigue |
+| 12 | Cavalry withdraws when a charge is spent and comes back round for another |
+| 13 | The spear stays in hand while horsemen are near, whoever the man is currently fighting |
+| 14 | Each man claims an opponent; nobody piles six-on-one while others stand idle |
+| 15 | Cavalry routes around its own infantry instead of through it |
+| 16 | Elbow room: a crushed man shoulders his neighbours aside — sideways, never backwards |
+| 17 | Tiredness in the body, not only the judgement: slower swings, heavier handling |
+| 18 | A levy and a royal huntsman no longer shoot alike |
+| 19 | Infantry halts to receive a charge instead of walking into it |
+| 20 | The arrangement follows the weapon: two-handers stand in open order |
+| 21 | The line is aimed: infantry picks which enemy formation to go for |
+| 22 | Shield posture by rank, and shields overhead under fire |
+| 23 | The defensive tactic refuses ground with its back to the map edge |
+| 24 | Skirmishers empty their javelins at throwing distance before closing |
+| 25 | Composure: a man beaten off balance fights cautiously, and the men around him turn on him |
+
+Two settings are **off by default** after failing in a real battle and should not be enabled
+without re-testing: `EnableAttackOnDecide` and `EnableDifficultyScaling`. The reason is written
+beside each one.
+
+### A word on reading those counters
+
+They are **rare events, not rates**, and they reset on every heartbeat. Reading only the tail of
+a log — or a handful of heartbeats — makes a perfectly healthy feature look dead. Feature 7 was
+twice declared broken on that basis before a full sweep of the log showed it firing in
+heartbeats 2, 15, 17 and 19. Sum across the whole battle before concluding anything.
+
+### What v1.4.0 through v2.4.1 changed
+
+Nine new features and seven defects, over one night. Everything from feature 19 on was informed
+by reading Realistic Battle Mod's AI module and ChaosBattle's — and, as often as not, by finding
+that their documented behaviour was not what their code did. See
+`docs/2026-08-01-noche.md` for the full account, including the two changes that had to be backed
+out after a real battle.
+
+Beginning with the defects:
+
+* **Archers stopped shooting and milled about.** Target overrides turned off the engine's
+  automatic target selection and only handed it back when the target *died* — never when it was
+  merely unhittable. The scorer preferred distance, so a rider 100 m away outscored a shielded
+  man at 15 m, and an archer locked onto something it could not hit stayed locked forever. Now
+  the engine is asked via `Agent.GetLastTargetVisibilityState()`, which already tracks
+  `FriendInWay` and `CantShootInThatDir` for free, and a vetoed man is returned to the native
+  aim solver with a short cooldown.
+* **Every archer formation shared one shelter point.** The fall-back position was computed from
+  the infantry's position alone and did not depend on which formation asked, so twenty
+  formations were sent to identical coordinates. Each now falls back through its own lane,
+  keeping the lateral offset it already had — which is also what missile troops actually did.
+* **Cavalry now asks its riders, not the map**, whether a charge is spent: the fraction of the
+  squadron trading blows within the last few seconds, rather than formation-centre distance
+  against a 12 m ring. Measurement showed the old ring tripping once in an entire battle,
+  because two formations locked in a melee still have their centres 20–30 m apart. The separate
+  pursuit test was removed with it — the melee fraction already separates running an enemy down
+  (few riders swinging, high speed) from being bogged down (many swinging, no speed).
+* **Archers stand loose and wide**, instead of the packed block the native commander gives them.
+* **Archers step forward when they have gone quiet**, repeating until they start loosing again.
+  It never works out *why* the shot is blocked, only that no arrows are leaving.
 
 ### What the review round changed
 
@@ -208,8 +280,15 @@ of the 1000+ agents. Not worth the frame time.
 
 ## Honest caveats
 
-* **Features 6–15 have never been in a battle.** Compiling and passing review is not evidence
-  that they do anything. Treat their described behaviour as intent, not as fact.
+* **Features 16–23 have never been in a battle.** Compiling and passing review is not evidence
+  that they do anything. Treat their described behaviour as intent, not as fact. Features 1–15
+  have earned the description: every one of them moved a counter in a 1,300-agent field battle.
+* **Two of tonight's ideas failed in that battle and are switched off**, which is the clearest
+  illustration of the point above. `AIAttackOnDecideChance` copied from Realistic Battle Mod
+  turned the melee into two ranks watching each other, because RBM has no hesitation feature and
+  this mod does. And the first version of feature 16 pushed men away from the centre of their own
+  crowd — which in a melee is *behind* them — so the two sides drifted apart and stopped
+  engaging. Both compiled. Both passed review. Both were wrong.
 * **Bracing a spear cannot be commanded, and feature 13 does not claim to.** `CanPerformBrace()`
   is read-only, the flag behind it is engine-private, `PreferBracerUnitsOnFront` is a private
   predicate the engine already applies itself, and the schiltron arrangements exist as classes

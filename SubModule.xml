@@ -1,6 +1,6 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Structure deliberately mirrors Bannerlord.Diplomacy's manifest — a mod verified to pass
+  Structure deliberately mirrors Bannerlord.Diplomacy's manifest â€” a mod verified to pass
   this game version's launcher. Two hard-won lessons encoded here:
     * The vanilla Sandbox module's Id is "Sandbox", NOT "SandBox". A required dependency
       on a misspelled id reads as a missing module and the launcher refuses to enable us.
@@ -14,7 +14,7 @@
 <Module>
   <Id value="TacticalWarfareAI" />
   <Name value="Tactical Warfare AI" />
-  <Version value="v1.3.0" />
+  <Version value="v2.5.1" />
   <DefaultModule value="false" />
   <ModuleCategory value="Singleplayer" />
   <ModuleType value="Community" />

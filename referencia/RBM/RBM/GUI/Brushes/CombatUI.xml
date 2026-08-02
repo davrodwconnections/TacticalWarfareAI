@@ -1,0 +1,125 @@
+<Brushes>
+  <Brush Name="EnemyName" Font="Galahad" >
+    <Layers>
+    </Layers>
+    <Styles>
+      <Style Name="Default" FontColor="#FAF4DEFF" TextGlowColor="#000000FF" FontSize="15" />
+    </Styles>
+  </Brush>
+  <Brush Name="RBMLabels" Font="Galahad" >
+    <Layers>
+    </Layers>
+    <Styles>
+      <Style Name="Default" FontColor="#FAF4DEFF" TextGlowColor="#000000FF" FontSize="14" />
+    </Styles>
+  </Brush>
+  <Brush Name="EnemyHealthBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#404040FF" />
+      <BrushLayer Name="DefaultFill" Sprite="mission_health_bar_fill_9" ColorFactor="2.0" Color="#d40e00FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="5.0" Color="#ffffffff" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="EnemyPostureBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#404040FF" />
+      <BrushLayer Name="DefaultFill" Sprite="mission_health_bar_fill_9" ColorFactor="5.0" Color="#009900FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="5.0" Color="#ffffffff" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="PlayerPostureBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1.0" Color="#404040FF" />
+      <BrushLayer Name="DefaultFill"  Sprite="mission_health_bar_fill_9" ColorFactor="5.0" Color="#009900FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="5.0" Color="#ffffffff" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="PlayerStaminaBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1.0" Color="#404040FF" />
+      <BrushLayer Name="DefaultFill"  Sprite="mission_health_bar_fill_9" ColorFactor="5.0" Color="#FFFF00FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="5.0" Color="#ffffffff" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="AgentPostureBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#404040FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#AAFFAAFF" />
+      <BrushLayer Name="DefaultFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#22AA22FF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="AgentStaminaBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#404040FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#FFEEAAFF" />
+      <BrushLayer Name="DefaultFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#CCAA00FF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="PlayerPostureBarBrushGlow">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" Color="#00ad00FF" />
+      <BrushLayer Name="DefaultFill"  Sprite="BlankWhiteSquare" Color="#00ad00FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" Color="#00ad00FF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="AgentHealthBarBrush">
+    <Layers>
+      <BrushLayer Name="EmptyFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#404040FF" />
+      <BrushLayer Name="ChangeFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#FFAAAAFF" />
+      <BrushLayer Name="DefaultFill" Sprite="BlankWhiteSquare" ColorFactor="1" Color="#FF2222FF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default">
+      </Style>
+    </Styles>
+  </Brush>
+  <Brush Name="ButtonTalkBrush">
+    <Layers>
+      <BrushLayer Name="Default" Sprite="Icons\Talk@2x" Color="#FFFFFFFF" />
+      <BrushLayer Name="Hovered" Sprite="Icons\Talk@2x" Color="#FFFFFFFF" />
+      <BrushLayer Name="Pressed" Sprite="Icons\Talk@2x" Color="#FFFFFFFF" />
+    </Layers>
+    <Styles>
+      <Style Name="Default" FontColor="#FAF4DEFF">
+        <BrushLayer Name="Hovered" IsHidden="true" />
+        <BrushLayer Name="Pressed" IsHidden="true" />
+      </Style>
+      <Style Name="Hovered">
+        <BrushLayer Name="Default" IsHidden="true" />
+        <BrushLayer Name="Pressed" IsHidden="true" />
+      </Style>
+      <Style Name="Pressed">
+        <BrushLayer Name="Default" IsHidden="true" />
+        <BrushLayer Name="Hovered" IsHidden="true" />
+      </Style>
+    </Styles>
+  </Brush>
+</Brushes>

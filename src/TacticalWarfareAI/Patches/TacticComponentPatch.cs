@@ -76,10 +76,16 @@ namespace TacticalWarfareAI.Patches
                 // movement order of its own. The other order would let the pincer aim a
                 // squadron that is already mid-withdrawal.
                 if (TwaSettings.EnableCavalryCycle) CavalryCycleController.OnTacticTicked(__instance);
-                // Feature 4's formation half (widening unit spacing once blades are crossed)
-                // lives in this controller too, so it has to run when EITHER is enabled. The
-                // controller itself decides which half does the work.
-                if (TwaSettings.EnableFormationIntelligence || TwaSettings.EnableSpacingControl)
+                // FIVE features share this one controller — 1, 4's formation half, 19, 20 and 21 —
+                // so it has to run when ANY of them is enabled, and each branch inside tests its
+                // own flag. Listing only some of them here is exactly how a feature ends up
+                // silently dead: it happened to feature 4 when this gate named only feature 1.
+                if (TwaSettings.EnableFormationIntelligence ||
+                    TwaSettings.EnableSpacingControl ||
+                    TwaSettings.EnableBraceAgainstCavalry ||
+                    TwaSettings.EnableWeaponAwareArrangement ||
+                    TwaSettings.EnableDirectedCharge ||
+                    TwaSettings.EnableSkirmishHold)
                 {
                     FormationReactionController.OnTacticTicked(__instance);
                 }
@@ -126,8 +132,16 @@ namespace TacticalWarfareAI.Patches
             {
                 FireDisciplineController.ReleaseAll();
                 CavalryCycleController.ReleaseAll();
+                // ReleaseAllHolds before Reset: features 19 and 24 leave formations standing on
+                // a Move order, and Reset only clears the record of that. Clearing the record
+                // without undoing the order is how a formation ends up frozen for the rest of a
+                // battle with nothing in the log to explain it.
+                FormationReactionController.ReleaseAllHolds();
                 FormationReactionController.Reset();
-                PositioningController.Reset();
+                // ReleaseAll, not Reset: 6c leaves archer formations in a borrowed arrangement,
+                // and Reset only clears our bookkeeping. Clearing the record of what we changed
+                // without changing it back is how state gets stranded on the engine forever.
+                PositioningController.ReleaseAll();
                 CavalryRouting.Reset();
             }
             catch (Exception e)

@@ -29,13 +29,19 @@ namespace TacticalWarfareAI.Tactics
     /// </summary>
     internal static class PositioningController
     {
-        private enum Mode : byte { None = 0, HighGround = 1, Shelter = 2, Anchor = 3 }
+        private enum Mode : byte { None = 0, HighGround = 1, Shelter = 2, Anchor = 3, Unblock = 4 }
 
         private struct PosState
         {
             public Vec2 Target;
             public float CommitUntil;
             public Mode Mode;
+
+            /// <summary>Set once the formation has been put in the loose/wide archer arrangement.</summary>
+            public bool Spread;
+
+            /// <summary>What the native commander had it in, so ReleaseAll can hand it back.</summary>
+            public ArrangementOrder OriginalArrangement;
         }
 
         /// <summary>Reissue when the desired spot moves more than this from the committed one.</summary>
@@ -51,12 +57,20 @@ namespace TacticalWarfareAI.Tactics
         /// <summary>Movement orders issued since the heartbeat last collected. Main thread only.</summary>
         private static int _ordersIssued;
 
+        /// <summary>Nudges given to formations that had gone quiet (6d), for the heartbeat.</summary>
+        private static int _nudges;
+
+        /// <summary>Formations currently held in the loose/wide archer arrangement (6c).</summary>
+        private static int _spreadCount;
+
         public static void Reset()
         {
             StateByFormation.Clear();
             NextPassByTeam.Clear();
             EnemyFormations.Clear();
             _ordersIssued = 0;
+            _nudges = 0;
+            _spreadCount = 0;
         }
 
         /// <summary>Read-and-reset for the mission-logic heartbeat line.</summary>
@@ -65,6 +79,57 @@ namespace TacticalWarfareAI.Tactics
             int n = _ordersIssued;
             _ordersIssued = 0;
             return n;
+        }
+
+        /// <summary>
+        /// Read-and-reset for the heartbeat: 6d nudges, and 6c formations held spread.
+        ///
+        /// BOTH accumulate until the heartbeat collects them, like every other counter in this
+        /// mod. The first version reset _spreadCount at the top of each team's pass instead, so
+        /// the heartbeat only ever saw the LAST team's snapshot — it printed 1 while twenty
+        /// archer formations were on the field, which reads as "the feature barely works" when
+        /// it says nothing of the kind. A counter that is not comparable with the ones printed
+        /// beside it is worse than no counter.
+        /// </summary>
+        public static void TakeArcherCounters(out int nudges, out int spread)
+        {
+            nudges = _nudges;
+            spread = _spreadCount;
+            _nudges = 0;
+            _spreadCount = 0;
+        }
+
+        /// <summary>
+        /// Hands every formation we widened back to the arrangement the native commander had it
+        /// in. Arrangement is borrowed engine state, and the native AI does not always overwrite
+        /// it — leaving archers permanently loose after the mod stops running would be the same
+        /// class of defect as archers left permanently holding fire.
+        /// </summary>
+        public static void ReleaseAll()
+        {
+            Mission mission = Mission.Current;
+            if (mission == null) { StateByFormation.Clear(); return; }
+
+            foreach (Team team in mission.Teams)
+            {
+                if (team == null || !team.IsValid) continue;
+
+                MBList<Formation> own = team.FormationsIncludingEmpty;
+                for (int i = 0; i < own.Count; i++)
+                {
+                    Formation f = own[i];
+                    if (f == null || f.CountOfUnits <= 0) continue;
+
+                    PosState state;
+                    if (!StateByFormation.TryGetValue(FormationKey(f), out state)) continue;
+                    if (!state.Spread) continue;
+
+                    f.SetArrangementOrder(state.OriginalArrangement);
+                }
+            }
+
+            StateByFormation.Clear();
+            _spreadCount = 0;
         }
 
         public static void OnTacticTicked(TacticComponent tactic)
@@ -92,6 +157,8 @@ namespace TacticalWarfareAI.Tactics
 
             Formation mainInfantry = FindMainInfantry(team);
 
+            _spreadCount = 0; // a level, recomputed every pass
+
             MBList<Formation> own = team.FormationsIncludingEmpty;
             for (int i = 0; i < own.Count; i++)
             {
@@ -102,8 +169,16 @@ namespace TacticalWarfareAI.Tactics
                 FormationQuerySystem q = f.QuerySystem;
                 if (q == null) continue;
 
+                // FEATURE 19 owns a formation's movement while it is halted to receive a charge.
+                // Ordering it onto high ground with horses bearing down would undo the brace and
+                // catch the men mid-stride, which is the exact death this mod added feature 19
+                // to prevent. Checked before ANY archer or anchor work, not just the movement,
+                // because arrangement changes mid-brace are just as disruptive.
+                if (FormationReactionController.HoldsPosition(f)) continue;
+
                 if (q.IsRangedFormation && !q.IsRangedCavalryFormation)
                 {
+                    SpreadArchers(f);
                     UpdateArchers(scene, f, mainInfantry, now);
                 }
                 else if (defensiveTactic && ReferenceEquals(f, mainInfantry))
@@ -114,6 +189,36 @@ namespace TacticalWarfareAI.Tactics
         }
 
         // ------------------------------------------------------------------ archers (6a + 6b)
+        // ------------------------------------------------------------------ 6c: loose and wide
+        /// <summary>
+        /// FEATURE 6c. Puts an archer formation in the arrangement real missile troops used: men
+        /// spread out, line wide. The native commander packs them shoulder to shoulder like
+        /// infantry, which is both historically wrong and the reason a formation reads as a blob
+        /// even after the formations have been separated from each other.
+        ///
+        /// Applied ONCE per formation and remembered, not re-issued every beat: SetArrangementOrder
+        /// is not free and re-sending it makes the men shuffle continuously — the exact fault this
+        /// is meant to cure.
+        /// </summary>
+        private static void SpreadArchers(Formation f)
+        {
+            if (!TwaSettings.EnableArcherSpread) return;
+
+            int key = FormationKey(f);
+            PosState state;
+            bool hasState = StateByFormation.TryGetValue(key, out state);
+
+            if (hasState && state.Spread) { _spreadCount++; return; }
+
+            state.OriginalArrangement = f.ArrangementOrder;
+            state.Spread = true;
+            StateByFormation[key] = state;
+
+            f.SetArrangementOrder(ArrangementOrder.ArrangementOrderLoose);
+            f.SetFormOrder(FormOrder.FormOrderWide);
+            _spreadCount++;
+        }
+
         private static void UpdateArchers(Scene scene, Formation f, Formation mainInfantry, float now)
         {
             Vec2 selfPos = f.CachedAveragePosition;
@@ -136,7 +241,30 @@ namespace TacticalWarfareAI.Tactics
                 Vec2 away = infPos - nearestMelee.CachedAveragePosition;
                 if (away.LengthSquared < 0.0001f) return;
 
-                Vec2 target = infPos + away.Normalized() * TwaSettings.ShelterDepth;
+                // EVERY ARCHER FORMATION KEEPS ITS OWN LANE. The shelter point used to be
+                // computed from the infantry's position alone, so it did not depend on WHICH
+                // formation was asking — twenty archer formations were handed one identical set
+                // of coordinates and all marched onto the same square metre. Reported from a
+                // battle as "they shoot, but they move a lot and bunch up", which is one bug
+                // wearing two faces: the pile-up, and the shoving that never settles because a
+                // point tracking two moving formations keeps drifting under them.
+                //
+                // The fix is also the historical behaviour: archers fall back THROUGH the line
+                // they are standing behind, straight backwards, rather than sidestepping to a
+                // common rally point. Each formation keeps the left-right offset it already
+                // had, so a line that was spread stays spread.
+                Vec2 back = away.Normalized();
+                Vec2 lateral = back.LeftVec();
+
+                float side = Vec2.DotProduct(selfPos - infPos, lateral);
+
+                // Clamped so a straggler far out on a wing is not sent off the edge of the
+                // army; it is pulled in to the flank of the line instead of abandoned there.
+                float halfSpan = mainInfantry.Width * 0.5f + TwaSettings.ShelterDepth;
+                if (side > halfSpan) side = halfSpan;
+                else if (side < -halfSpan) side = -halfSpan;
+
+                Vec2 target = infPos + back * TwaSettings.ShelterDepth + lateral * side;
 
                 // Entering shelter from any other mode is immediate — cavalry bearing down is
                 // exactly when a formation must not be told to wait out a commit. But once
@@ -167,9 +295,49 @@ namespace TacticalWarfareAI.Tactics
                 float release = threat * ShelterReleaseFactor;
                 if (nearestMelee == null || meleeDistSq > release * release)
                 {
-                    StateByFormation.Remove(key); // native tactic takes over next beat
+                    // Clear the MODE, not the whole entry. Removing the entry outright also
+                    // threw away the 6c "already spread" mark, so the loose/wide arrangement was
+                    // re-issued on the next pass — and re-issuing it is exactly what makes the
+                    // men shuffle in place, the fault 6c exists to cure.
+                    state.Mode = Mode.None;
+                    state.CommitUntil = 0f;
+                    StateByFormation[key] = state;
                 }
                 return;
+            }
+
+            // --- 6d: in range but silent -> walk forward until they start loosing -------
+            // Deliberately placed AFTER the shelter branches: getting a shot off matters less
+            // than not being ridden down, so an emergency always wins. And deliberately BEFORE
+            // the hill search, because a hill is a nice-to-have and shooting is the job.
+            if (TwaSettings.EnableArcherUnblock && IsInMissileRange(f, selfPos) && ArchersAreSilent(f, now))
+            {
+                if (hasState && state.Mode == Mode.Unblock && now < state.CommitUntil) return;
+
+                Formation nearestEnemy = NearestEnemyFormation(selfPos);
+                if (nearestEnemy != null)
+                {
+                    Vec2 forward = nearestEnemy.CachedAveragePosition - selfPos;
+                    if (forward.LengthSquared > 0.0001f)
+                    {
+                        Vec2 step = selfPos + forward.Normalized() * TwaSettings.ArcherNudgeDistance;
+                        if (IssueMove(f, step))
+                        {
+                            state.Target = step;
+                            state.Mode = Mode.Unblock;
+                            state.CommitUntil = now + TwaSettings.ArcherNudgeCommitSeconds;
+                            StateByFormation[key] = state;
+                            _nudges++;
+
+                            if (TwaSettings.VerboseLogging)
+                            {
+                                TwaLog.Debug("Archers " + f.Index + " (team " + TeamIndexOf(f)
+                                             + ") silent too long; stepping forward.");
+                            }
+                        }
+                        return;
+                    }
+                }
             }
 
             // --- 6a: enemy still far -> is there a hill worth having? -------------------
@@ -288,6 +456,97 @@ namespace TacticalWarfareAI.Tactics
         }
 
         /// <summary>Distance^2 to the nearest enemy formation that can actually reach us with steel.</summary>
+        // ------------------------------------------------------------------ 6d helpers
+        // Accumulators for ArchersAreSilent. Static fields and a cached delegate rather than a
+        // closure: a lambda capturing locals allocates on every call, and this runs per archer
+        // formation per beat for a whole battle.
+        private static int _silentCount;
+        private static int _shooterCount;
+        private static float _silenceNow;
+        private static readonly System.Action<Agent> CountSilence = CountSilenceOf;
+
+        private static void CountSilenceOf(Agent a)
+        {
+            if (a == null || !a.IsActive() || !a.IsHuman) return;
+
+            _shooterCount++;
+            if (_silenceNow - a.LastRangedAttackTime > TwaSettings.ArcherIdleFireSeconds)
+            {
+                _silentCount++;
+            }
+        }
+
+        /// <summary>
+        /// True when the nearest enemy is close enough that this formation OUGHT to be shooting.
+        ///
+        /// THIS GUARD IS THE WHOLE DIFFERENCE BETWEEN 6d WORKING AND 6d RUINING THE BATTLE.
+        /// Without it the feature ate itself: at the start of a battle nobody has ever fired, so
+        /// every archer reads as silent, so the formation is nudged forward — and a formation
+        /// under a movement order does not shoot, so it stays silent, so it is nudged again. The
+        /// archers walked the whole field instead of standing and loosing, which is exactly what
+        /// was reported ("they move when they should be standing still shooting"). The counter
+        /// showed 2-4 nudges every single heartbeat of the approach and I read that as health.
+        ///
+        /// Silence only means "blocked" when they are near enough to have a shot. Beyond that,
+        /// silence is simply correct and the native advance is already handling it.
+        /// </summary>
+        private static bool IsInMissileRange(Formation f, Vec2 selfPos)
+        {
+            Formation nearest = NearestEnemyFormation(selfPos);
+            if (nearest == null) return false;
+
+            FormationQuerySystem q = f.QuerySystem;
+            if (q == null) return false;
+
+            float range = q.MissileRangeAdjusted;
+            if (range < 5f) range = q.MaximumMissileRange;
+            if (range < 5f) return false; // no usable reading; do not invent a reason to march
+
+            float dist = selfPos.Distance(nearest.CachedAveragePosition);
+            return dist <= range;
+        }
+
+        /// <summary>
+        /// True when most of this formation has not loosed for a while.
+        ///
+        /// It never asks WHY they are not shooting — a hill in the way, their own front rank, a
+        /// bad angle. Diagnosing that is expensive and gets it wrong; noticing the silence is
+        /// cheap and is always right. Realistic Battle Mod reaches the same conclusion by the
+        /// same route, and it is why their archers never stand around uselessly.
+        /// </summary>
+        private static bool ArchersAreSilent(Formation f, float now)
+        {
+            _silentCount = 0;
+            _shooterCount = 0;
+            _silenceNow = now;
+
+            f.ApplyActionOnEachUnit(CountSilence, null);
+
+            if (_shooterCount == 0) return false;
+            return (float)_silentCount / _shooterCount >= TwaSettings.ArcherSilentRatio;
+        }
+
+        /// <summary>Closest enemy formation of any kind — the direction "forward" means.</summary>
+        private static Formation NearestEnemyFormation(Vec2 from)
+        {
+            Formation best = null;
+            float bestSq = float.MaxValue;
+
+            for (int i = 0; i < EnemyFormations.Count; i++)
+            {
+                Formation e = EnemyFormations[i];
+                if (e == null || e.CountOfUnits <= 0) continue;
+
+                float d = from.DistanceSquared(e.CachedAveragePosition);
+                if (d >= bestSq) continue;
+
+                bestSq = d;
+                best = e;
+            }
+
+            return best;
+        }
+
         private static float NearestEnemyMeleeDistanceSq(Vec2 from, out Formation nearest)
         {
             nearest = null;

@@ -148,12 +148,148 @@ namespace TacticalWarfareAI.Core
 
         [SettingPropertyText("6. Positioning and terrain", Order = 6, RequireRestart = false,
             HintText = "Archers claim nearby high ground while the enemy is still far, and run behind their " +
-                       "own infantry when melee closes on them. Defending infantry anchors itself on the best " +
+                       "own infantry when melee closes on them — each formation falling back through its own " +
+                       "lane rather than all onto one point. Defending infantry anchors itself on the best " +
                        "local elevation. Field battles only.")]
         [SettingPropertyGroup("Features", GroupOrder = 1)]
         public string Feature06
         {
             get => OnOff(TwaSettings.EnablePositioning);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("25. Composure", Order = 25, RequireRestart = false,
+            HintText = "Balance inside a single exchange, as distinct from feature 5's stamina, which is " +
+                       "endurance across a battle. Blocking heavy blows costs composure; a man who has lost " +
+                       "his presses less and covers more, and everyone nearby preferentially attacks him. " +
+                       "It recovers slowly while somebody is on him and far faster once he steps clear, so " +
+                       "giving ground is worth something. Switch it in the config file.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature25
+        {
+            get => OnOff(TwaSettings.EnableComposure);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("24. Throw first, then close", Order = 24, RequireRestart = false,
+            HintText = "Skirmishers hold at throwing distance and empty their javelins before going in, " +
+                       "instead of charging with a bundle of them still on their back. The hold lapses the " +
+                       "moment they run out or the enemy closes anyway.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature24
+        {
+            get => OnOff(TwaSettings.EnableSkirmishHold);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("23. Not with its back to the wall", Order = 23, RequireRestart = false,
+            HintText = "The defensive tactic refuses ground too close to the edge of the battlefield. Its " +
+                       "own scoring is blind to the boundary, and a line anchored there has nowhere to " +
+                       "fall back to and a wing pinned against an invisible wall.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature23
+        {
+            get => OnOff(TwaSettings.EnableBoundaryAwarePositions);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("22. The shield goes where the danger is", Order = 22, RequireRestart = false,
+            HintText = "In a shield wall the front rank covers forward, the men on the open ends of the " +
+                       "line cover that flank because nobody else can, and the interior ranks lift their " +
+                       "shields overhead when arrows are falling. The engine gives every man the same " +
+                       "posture, which is why a shield wall never looks like one.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature22
+        {
+            get => OnOff(TwaSettings.EnableShieldStance);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("21. The line is aimed", Order = 21, RequireRestart = false,
+            HintText = "Infantry charges an enemy formation chosen on merit — the weaker wing, one already " +
+                       "engaged, one whose flank is open — instead of whichever happens to be nearest. " +
+                       "Until now only the cavalry ever picked its target.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature21
+        {
+            get => OnOff(TwaSettings.EnableDirectedCharge);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("20. The formation follows the weapon", Order = 20, RequireRestart = false,
+            HintText = "A formation mostly carrying two-handed weapons stands in open order instead of " +
+                       "packed shoulder to shoulder. Great axes and polearms need a full arc to swing, and " +
+                       "men who cannot swing without fouling each other are spectators.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature20
+        {
+            get => OnOff(TwaSettings.EnableWeaponAwareArrangement);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("19. Stand and receive it", Order = 19, RequireRestart = false,
+            HintText = "Infantry threatened by a charge stops walking and faces the horses, instead of " +
+                       "forming square and continuing to advance into them. Every account of foot beating " +
+                       "horse has the line stationary, with the spear butt set against the ground.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature19
+        {
+            get => OnOff(TwaSettings.EnableBraceAgainstCavalry);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("17. Tiredness in the body", Order = 17, RequireRestart = false,
+            HintText = "Feature 5 makes an exhausted man decide worse. This makes him move worse too — " +
+                       "slower swings, heavier weapon handling, a longer wait to steady a shot. Without it, " +
+                       "fatigue feels like the game cheating rather than like a tired man.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature17
+        {
+            get => OnOff(TwaSettings.EnablePhysicalFatigue);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("18. Marksmanship by skill", Order = 18, RequireRestart = false,
+            HintText = "A levy and a royal huntsman no longer shoot alike: aim error, lead, and how badly " +
+                       "moving spoils the shot all scale with the man's skill. Before this the mod wrote no " +
+                       "ranged properties at all and every archer aimed identically.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature18
+        {
+            get => OnOff(TwaSettings.EnableRangedSkill);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("16. Elbow room", Order = 16, RequireRestart = false,
+            HintText = "A man crushed shoulder to shoulder cannot use his weapon, so he shoulders his own " +
+                       "neighbours aside to make space. Only his own side counts — pushing a soldier away " +
+                       "from the enemy would not be making room, it would be retreating.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature16
+        {
+            get => OnOff(TwaSettings.EnableCrowdRelief);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("6c. Archers stand loose and wide", Order = 61, RequireRestart = false,
+            HintText = "Missile troops spread out and form a wide line instead of the packed block the native " +
+                       "commander gives them, which is both what they actually did and what stops a formation " +
+                       "reading as a blob.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature06c
+        {
+            get => OnOff(TwaSettings.EnableArcherSpread);
+            set => Discard(value);
+        }
+
+        [SettingPropertyText("6d. Archers step forward when silent", Order = 62, RequireRestart = false,
+            HintText = "A formation that has gone quiet for too long walks a short way towards the enemy, and " +
+                       "keeps doing so until it starts loosing again. It never works out why the shot was " +
+                       "blocked — a hill, its own front rank — only that no arrows are leaving.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature06d
+        {
+            get => OnOff(TwaSettings.EnableArcherUnblock);
             set => Discard(value);
         }
 

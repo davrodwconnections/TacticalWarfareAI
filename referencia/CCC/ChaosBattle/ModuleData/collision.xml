@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Collision>
+  <AgentCapsuleRadiusMultiplier value="0.60"/>
+  <AgentSeparationMultiplier value="2.0"/>
+  <PenetrationAllowanceMultiplier value="3.0"/>
+</Collision>

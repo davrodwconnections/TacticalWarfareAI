@@ -55,12 +55,32 @@ namespace TacticalWarfareAI.Tactics
         private static int _withdrawals;
         private static int _recharges;
 
+        /// <summary>
+        /// DIAGNOSTIC TRIO. cavWithdrawals read exactly zero across a whole 1300-man field
+        /// battle with heavy cavalry, and IsChargeSpent has THREE sequential gates that each
+        /// return false silently — contact distance, the pursuit-power test, and the speed
+        /// test. From outside they are indistinguishable, and guessing which one bites has
+        /// already cost this project one wrong diagnosis. One counter per gate turns that into
+        /// a single battle's worth of evidence:
+        ///
+        ///   cavSeen == 0                     -> no cavalry formation ever reaches the test
+        ///   cavInContact == 0                -> gate 1, the 12 m centre-to-centre contact ring
+        ///   cavEngaged == 0                  -> gate 2, the charge is read as a pursuit
+        ///   cavEngaged > 0, withdrawals == 0 -> gate 3, they never slow to spent-charge speed
+        /// </summary>
+        private static int _seen;
+        private static int _inContact;
+        private static int _engaged;
+
         public static void Reset()
         {
             StateByFormation.Clear();
             NextPassByTeam.Clear();
             _withdrawals = 0;
             _recharges = 0;
+            _seen = 0;
+            _inContact = 0;
+            _engaged = 0;
         }
 
         /// <summary>
@@ -96,12 +116,19 @@ namespace TacticalWarfareAI.Tactics
             NextPassByTeam.Clear();
         }
 
-        public static void TakeCounters(out int withdrawals, out int recharges)
+        public static void TakeCounters(out int withdrawals, out int recharges,
+                                        out int seen, out int inContact, out int engaged)
         {
             withdrawals = _withdrawals;
             recharges = _recharges;
+            seen = _seen;
+            inContact = _inContact;
+            engaged = _engaged;
             _withdrawals = 0;
             _recharges = 0;
+            _seen = 0;
+            _inContact = 0;
+            _engaged = 0;
         }
 
         /// <summary>
@@ -170,7 +197,7 @@ namespace TacticalWarfareAI.Tactics
             {
                 case Phase.Charging:
                     if (now < state.GraceUntil) return;              // give the charge time to land
-                    if (!IsChargeSpent(f, q)) return;
+                    if (!IsChargeSpent(f)) return;
                     BeginWithdrawal(f, ref state, now);
                     break;
 
@@ -242,42 +269,90 @@ namespace TacticalWarfareAI.Tactics
         /// would pull a charge out while it was still cutting through, and a casualty count
         /// would not notice a charge that simply stalled.
         /// </summary>
-        private static bool IsChargeSpent(Formation f, FormationQuerySystem q)
+        private static bool IsChargeSpent(Formation f)
         {
-            float contact = TwaSettings.CavalryContactDistance;
-            bool inContact = f.CachedClosestEnemyFormationDistanceSquared <= contact * contact;
-            if (!inContact) return false;
+            _seen++;
 
-            // Riding down a broken enemy is the whole point of cavalry. Never interrupt that.
-            if (q.LocalEnemyPower <= q.LocalAllyPower * TwaSettings.PursuitPowerRatio) return false;
+            // ASK THE RIDERS, NOT THE MAP. This gate used to compare
+            // CachedClosestEnemyFormationDistanceSquared against a 12 m ring, and measurement
+            // killed it: in a 1400-man battle the formation was evaluated 40 times a beat and
+            // the ring tripped ONCE all battle. That distance is centre-to-centre between two
+            // formations, and two formations locked in a melee still have their centres 20-30 m
+            // apart — the ring can only close if the blocks interpenetrate almost completely.
+            //
+            // Checking RBM settled it: it has no contact test at all for cavalry. The honest
+            // question is not "how far apart are the two blocks" but "how many of my riders are
+            // actually swinging", and the engine timestamps exactly that on every agent. Free,
+            // and it cannot be fooled by formation geometry.
+            Sample(f);
 
-            return AverageSpeed(f) < TwaSettings.SpentChargeSpeed;
+            if (_riderCount == 0) return false;
+
+            float ratio = (float)_meleeCount / _riderCount;
+            if (ratio < TwaSettings.CavalryMeleeRatio) return false;
+            _inContact++;
+
+            // The pursuit gate (LocalEnemyPower vs LocalAllyPower) used to sit here and is gone
+            // deliberately. The melee ratio already separates the two cases it existed to tell
+            // apart: running down a broken enemy is FEW riders swinging while moving fast, and
+            // being bogged down is MANY riders swinging while barely moving. Keeping both meant
+            // a second silent blocker guarding against something already covered — and the
+            // pincer aims cavalry at the weakest enemy formation, which is precisely the setup
+            // that made the old power test read a real charge as a pursuit.
+
+            if (_speedCount == 0) return false;
+            if ((_speedSum / _speedCount) >= TwaSettings.SpentChargeSpeed) return false;
+
+            // Counted here rather than beside _inContact: with the pursuit gate gone the two
+            // would have been the same number, and a counter that only ever echoes another one
+            // tells you nothing on the night something breaks.
+            _engaged++;
+            return true;
         }
 
-        // Accumulators for AverageSpeed. Static fields rather than captured locals because a
-        // lambda that closes over locals allocates a display-class object on EVERY call, and
-        // this runs per cavalry formation per beat for the whole battle. The delegate below is
-        // allocated once and reused. Main thread only, like the rest of this controller.
+        // Accumulators for Sample. Static fields rather than captured locals because a lambda
+        // that closes over locals allocates a display-class object on EVERY call, and this runs
+        // per cavalry formation per beat for the whole battle. The delegate below is allocated
+        // once and reused. Main thread only, like the rest of this controller.
         private static float _speedSum;
         private static int _speedCount;
+        private static int _meleeCount;
+        private static int _riderCount;
+        private static float _sampleNow;
         private static readonly System.Action<Agent> AccumulateSpeed = AccumulateSpeedOf;
 
         private static void AccumulateSpeedOf(Agent a)
         {
             if (a == null || !a.IsActive() || !a.HasMount) return;
+
             _speedSum += a.MovementVelocity.Length;
             _speedCount++;
+            _riderCount++;
+
+            // Either side of the exchange counts: a rider being hammered and unable to answer is
+            // just as stuck as one landing blows.
+            float window = TwaSettings.MeleeRecencySeconds;
+            if (_sampleNow - a.LastMeleeAttackTime < window ||
+                _sampleNow - a.LastMeleeHitTime < window)
+            {
+                _meleeCount++;
+            }
         }
 
-        /// <summary>Mean ground speed of the formation's mounted men, in m/s.</summary>
-        private static float AverageSpeed(Formation f)
+        /// <summary>
+        /// One pass over the formation's mounted men, filling both the speed accumulators and
+        /// the melee count. Deliberately a single traversal — the two questions are always asked
+        /// together and the performance contract is a constant cost per formation per beat.
+        /// </summary>
+        private static void Sample(Formation f)
         {
             _speedSum = 0f;
             _speedCount = 0;
+            _meleeCount = 0;
+            _riderCount = 0;
+            _sampleNow = Mission.Current != null ? Mission.Current.CurrentTime : 0f;
 
             f.ApplyActionOnEachUnit(AccumulateSpeed, null);
-
-            return _speedCount > 0 ? _speedSum / _speedCount : float.MaxValue; // no riders: never "spent"
         }
 
         private static bool ReachedRally(Formation f, CycleState state)

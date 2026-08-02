@@ -54,6 +54,19 @@ namespace TacticalWarfareAI.Tactics
         private static int _holdOrders;
         private static int _focusSwitches;
 
+        /// <summary>
+        /// DIAGNOSTIC PAIR. holdFire sat at exactly zero for a whole 1300-man battle, and the
+        /// two possible reasons are indistinguishable from the outside: either no formation ever
+        /// passed the IsRangedFormation test (so this feature had nothing to work on), or they
+        /// did and were simply never beyond effective range. Reasoning could not separate them,
+        /// so the mod reports it instead of me guessing.
+        ///
+        /// archerFormations == 0            -> the feature never sees an archer formation
+        /// archerFormations > 0, inRange == archerFormations -> it sees them, they are just close
+        /// </summary>
+        private static int _rangedSeen;
+        private static int _inRange;
+
         public static void Reset()
         {
             StateByFormation.Clear();
@@ -63,6 +76,8 @@ namespace TacticalWarfareAI.Tactics
             FriendlyMelee.Clear();
             _holdOrders = 0;
             _focusSwitches = 0;
+            _rangedSeen = 0;
+            _inRange = 0;
         }
 
         /// <summary>
@@ -100,12 +115,17 @@ namespace TacticalWarfareAI.Tactics
         }
 
         /// <summary>Read-and-reset counters for the mission-logic heartbeat.</summary>
-        public static void TakeCounters(out int holdOrders, out int focusSwitches)
+        public static void TakeCounters(out int holdOrders, out int focusSwitches,
+                                        out int rangedSeen, out int inRange)
         {
             holdOrders = _holdOrders;
             focusSwitches = _focusSwitches;
+            rangedSeen = _rangedSeen;
+            inRange = _inRange;
             _holdOrders = 0;
             _focusSwitches = 0;
+            _rangedSeen = 0;
+            _inRange = 0;
         }
 
         /// <summary>
@@ -134,7 +154,19 @@ namespace TacticalWarfareAI.Tactics
             Mission mission = Mission.Current;
             if (mission == null || mission.IsMissionEnding || mission.MissionEnded) return;
             if (mission.CombatType != Mission.MissionCombatType.Combat) return;
-            if (!mission.IsFieldBattle) return;
+
+            // SIEGES ARE ALLOWED IN, and that is a deliberate reversal. The old guard was
+            // `if (!mission.IsFieldBattle) return;`, which switched this feature off entirely
+            // the moment a siege started — and a siege is where fire discipline matters MOST:
+            // archers on a wall shooting into their own men at the breach, wasting arrows on a
+            // formation still crossing the field, spreading fire across four targets instead of
+            // breaking one. Nothing in the logic below assumes open ground; it works in ranges
+            // and formation positions, both of which a siege has.
+            //
+            // The one thing that genuinely does not apply is the terrain-height half of the
+            // friendly-lane test, so that is skipped in a siege rather than the whole feature.
+            bool fieldBattle = mission.IsFieldBattle;
+            if (!fieldBattle && !TwaSettings.EnableSiegeFireDiscipline) return;
 
             Team team = tactic.Team;
             if (team == null || !team.IsValid) return;
@@ -162,6 +194,7 @@ namespace TacticalWarfareAI.Tactics
                 FormationQuerySystem q = f.QuerySystem;
                 if (q == null || !q.IsRangedFormation) continue;
 
+                _rangedSeen++;
                 UpdateFiringOrder(scene, canSampleTerrain, f, q, team);
             }
         }
@@ -216,6 +249,12 @@ namespace TacticalWarfareAI.Tactics
                 shouldHold = true;
                 reason = ReasonBlocked;
             }
+
+            // Counted BEFORE the no-change early-out below, so this reflects every evaluation
+            // rather than only the passes where something changed. Otherwise a formation that
+            // correctly fires all battle long would be invisible here, which is the exact blind
+            // spot this pair exists to remove.
+            if (!shouldHold) _inRange++;
 
             if (hasState && state.Holding == shouldHold && state.Reason == reason) return; // nothing changed
 

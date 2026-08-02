@@ -48,18 +48,58 @@ namespace TacticalWarfareAI.Targeting
         /// </summary>
         public void SweepManaged()
         {
+            float now = FatigueStore.Now;
+
             for (int i = _managed.Count - 1; i >= 0; i--)
             {
                 Agent a = _managed[i];
                 bool alive = a != null && a.IsActive();
                 Agent target = alive ? a.GetTargetAgent() : null;
 
-                if (alive && target != null && target.IsActive()) continue;
+                if (alive && target != null && target.IsActive())
+                {
+                    // A LIVE TARGET IS NOT THE SAME AS A SHOOTABLE ONE. This used to release only
+                    // on death, and that left archers frozen: the scorer happily picks a rider
+                    // 100 m away over a shielded man at 15 m, automatic target selection goes
+                    // off, and if that rider cannot actually be hit the archer never fires and
+                    // never re-picks — he just shuffles looking for an angle he will never get.
+                    // Reported from a real battle as "the archers don't shoot, they walk around
+                    // like they've gone mad", and the engine had the answer all along: it
+                    // already tracks FriendInWay and CantShootInThatDir for us, for free.
+                    //
+                    // So we propose, the engine vetoes, and we hand the man back. The cooldown
+                    // is what stops the next pass immediately re-forcing the same bad target and
+                    // turning this into a flip-flop.
+                    if (!IsWieldingRanged(a) || Shootable(a)) continue;
+
+                    _blockedUntil[a.Index] = now + VetoCooldownSeconds;
+                }
 
                 if (alive) a.SetAutomaticTargetSelection(true);
                 if (a != null) _managedIndices.Remove(a.Index);
                 SwapRemove(i);
             }
+        }
+
+        /// <summary>How long a vetoed archer is left to the engine before we may steer him again.</summary>
+        private const float VetoCooldownSeconds = 4f;
+
+        private readonly Dictionary<int, float> _blockedUntil = new Dictionary<int, float>();
+
+        /// <summary>
+        /// The engine's own verdict on whether this agent can hit what it is aiming at. It is
+        /// computed by the agent AI anyway, so reading it costs nothing; raycasting ourselves
+        /// would cost a great deal and be less accurate.
+        ///
+        /// NotChecked counts as shootable on purpose: it means the AI has not looked yet, and
+        /// treating "unknown" as "cannot shoot" would release every archer the instant we
+        /// steered him, which is the opposite failure.
+        /// </summary>
+        private static bool Shootable(Agent a)
+        {
+            AITargetVisibilityState v = a.GetLastTargetVisibilityState();
+            return v == AITargetVisibilityState.TargetIsClear
+                || v == AITargetVisibilityState.NotChecked;
         }
 
         /// <summary>Hands every agent back to the engine. Call on mission end / behaviour removal.</summary>
@@ -92,6 +132,20 @@ namespace TacticalWarfareAI.Targeting
         {
             bool mountedMelee = agent.HasMount && !IsWieldingRanged(agent);
             bool ranged = IsWieldingRanged(agent);
+
+            // Recently vetoed by the engine (see SweepManaged): leave this archer to the native
+            // aim solver for a few seconds. Without this the next pass re-forces the same
+            // unshootable target and the man flips between the two every beat, which is worse
+            // than either behaviour on its own.
+            if (ranged)
+            {
+                float until;
+                if (_blockedUntil.TryGetValue(agent.Index, out until))
+                {
+                    if (FatigueStore.Now < until) return false;
+                    _blockedUntil.Remove(agent.Index);
+                }
+            }
 
             // Foot melee belongs to the engagement controller (feature 14), not here: forcing a
             // target on a man already in a shield wall just makes him leave the line.
@@ -197,10 +251,29 @@ namespace TacticalWarfareAI.Targeting
             float dist = from.Distance(candidate.Position.AsVec2);
             float score = 100f;
 
+            // FEATURE 25: press the man who is off balance.
+            //
+            // This is the mod's own addition and Realistic Battle Mod has no equivalent — its
+            // posture system never reaches target selection at all. It is also the half of the
+            // idea that makes a melee look like a fight rather than a queue: real fights end when
+            // somebody is caught out of position and everyone nearby notices at once.
+            if (TwaSettings.EnableComposure && TwaSettings.BrokenPostureTargetBonus > 0f)
+            {
+                float threshold = TwaSettings.ComposureThreshold;
+                if (threshold > 0f)
+                {
+                    float posture = PostureStore.FractionOf(candidate.Index, PostureStore.Now);
+                    if (posture < threshold)
+                    {
+                        score += TwaSettings.BrokenPostureTargetBonus * (1f - posture / threshold);
+                    }
+                }
+            }
+
             if (ranged)
             {
                 // An arrow into a shield that is pointed at you is an arrow thrown away.
-                if (candidate.HasShieldCached && IsFacing(candidate, from)) score -= 70f;
+                if (candidate.HasShieldCached && IsFacing(candidate, from)) score -= TwaSettings.ShieldedTargetPenalty;
                 else if (!candidate.HasShieldCached) score += 30f;
 
                 if (candidate.HasMount) score += 40f;        // break the charge before it lands

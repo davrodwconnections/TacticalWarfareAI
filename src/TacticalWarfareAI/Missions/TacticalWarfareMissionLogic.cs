@@ -38,6 +38,7 @@ namespace TacticalWarfareAI.Missions
 
         private readonly TargetPriorityController _targeting = new TargetPriorityController();
         private readonly EngagementController _engagement = new EngagementController();
+        private readonly Combat.CrowdReliefController _crowdRelief = new Combat.CrowdReliefController();
         private readonly SpacingController _spacing;
         private readonly WeaponChoiceController _weaponChoice = new WeaponChoiceController();
         private readonly MeleeIntentController _meleeIntent = new MeleeIntentController();
@@ -62,6 +63,10 @@ namespace TacticalWarfareAI.Missions
         private int _engagementChanges;
         private float _staminaSum;
         private int _staminaSamples;
+
+        /// <summary>Feature 25: posture drains this heartbeat, and men currently off balance.</summary>
+        private int _postureEvents;
+        private int _offBalance;
 
         public TacticalWarfareMissionLogic()
         {
@@ -93,6 +98,13 @@ namespace TacticalWarfareAI.Missions
             if (_started) return;
             _started = true;
 
+            // The player can change combat difficulty between battles, and the answer is cached
+            // for the whole mission. Forgetting this would mean a setting changed in the menu did
+            // nothing until the game was restarted — the kind of silent staleness that sends
+            // someone hunting a bug that is really just a cached value.
+            TwaSettings.InvalidateDifficulty();
+            FeatureLedger.Reset();
+
             _passTimer = 0f;
             _agentCursor = 0;
             _failures = 0;
@@ -103,6 +115,8 @@ namespace TacticalWarfareAI.Missions
             _spacingRefreshes = 0;
             _fatigueEvents = 0;
             _fatigueRefreshes = 0;
+            _postureEvents = 0;
+            _offBalance = 0;
             _weaponBiasChanges = 0;
             _intentRefreshes = 0;
             _engagementChanges = 0;
@@ -111,6 +125,8 @@ namespace TacticalWarfareAI.Missions
 
             AgentTuningStore.Reset();
             FatigueStore.Reset();
+            PostureStore.Reset();
+            FormationReactionController.ReleaseAllHolds();
             FormationReactionController.Reset();
             PositioningController.Reset();
             FireDisciplineController.Reset();
@@ -120,6 +136,9 @@ namespace TacticalWarfareAI.Missions
             _weaponChoice.Reset();
             _meleeIntent.Reset();
             _engagement.Reset();
+            _crowdRelief.Reset();
+            Patches.ShieldStancePatch.Reset();
+            Patches.TacticalPositionPatch.Reset();
 
             TwaLog.Info("Mission logic active via " + source +
                         " (scene: " + (Mission != null ? Mission.SceneName : "?") + ").");
@@ -137,6 +156,7 @@ namespace TacticalWarfareAI.Missions
             // The fatigue clock must advance every tick: OnMeleeHit and the stat postfix both
             // read it, and neither runs inside this method's pass cadence.
             FatigueStore.Now = mission.CurrentTime;
+            PostureStore.Now = mission.CurrentTime;
 
             // ResetState comes BEFORE the agent-feature gate on purpose: it is what clears the
             // formation controllers' per-mission statics, and features 1 and 6 live entirely in
@@ -197,6 +217,50 @@ namespace TacticalWarfareAI.Missions
         /// formation features enabled printed nothing at all — and the README tells you to read
         /// these counters to tell a working feature from dead code.
         /// </summary>
+        /// <summary>
+        /// Splits a heartbeat line into name=number pairs and adds each to the battle ledger.
+        ///
+        /// Hand-rolled rather than regex or Split(): this runs once every ten seconds, but the
+        /// mod's rule is no allocation on any repeated path, and a regex here would allocate a
+        /// match object per counter for no benefit. Non-numeric values (avgStamina can be "n/a")
+        /// are skipped rather than treated as zero, which would drag a real average down.
+        /// </summary>
+        private static void AccumulateInto(string line)
+        {
+            int i = 0;
+            int length = line.Length;
+
+            while (i < length)
+            {
+                int nameStart = i;
+                while (i < length && line[i] != '=') i++;
+                if (i >= length) return;
+
+                int nameLength = i - nameStart;
+                i++; // skip '='
+
+                int valueStart = i;
+                bool numeric = true;
+                while (i < length && line[i] != ' ')
+                {
+                    char c = line[i];
+                    if (c < '0' || c > '9') numeric = false;
+                    i++;
+                }
+
+                if (numeric && i > valueStart && nameLength > 0)
+                {
+                    int value;
+                    if (int.TryParse(line.Substring(valueStart, i - valueStart), out value))
+                    {
+                        FeatureLedger.Add(line.Substring(nameStart, nameLength), value);
+                    }
+                }
+
+                while (i < length && line[i] == ' ') i++;
+            }
+        }
+
         private void EmitHeartbeat(Mission mission)
         {
             {
@@ -205,9 +269,16 @@ namespace TacticalWarfareAI.Missions
                     ? ((int)(_staminaSum / _staminaSamples)).ToString()
                     : "n/a";
 
-                int holdOrders, focusSwitches;
-                FireDisciplineController.TakeCounters(out holdOrders, out focusSwitches);
-                string fireDiscipline = " holdFire=" + holdOrders + " focusSwitches=" + focusSwitches;
+                int archerNudges, archersSpread;
+                PositioningController.TakeArcherCounters(out archerNudges, out archersSpread);
+                string archers = " archerNudges=" + archerNudges + " archersSpread=" + archersSpread;
+
+                int holdOrders, focusSwitches, archerFormations, archersInRange;
+                FireDisciplineController.TakeCounters(out holdOrders, out focusSwitches,
+                                                      out archerFormations, out archersInRange);
+                string fireDiscipline = " holdFire=" + holdOrders + " focusSwitches=" + focusSwitches +
+                                        " archerFormations=" + archerFormations +
+                                        " archersInRange=" + archersInRange;
 
                 int hesitating, surging, reading, bracing;
                 _meleeIntent.TakeCounters(out hesitating, out surging, out reading, out bracing);
@@ -224,41 +295,80 @@ namespace TacticalWarfareAI.Missions
                                 " flanked=" + flanked +
                                 " steadied=" + steadied;
 
-                int withdrawals, recharges;
-                CavalryCycleController.TakeCounters(out withdrawals, out recharges);
+                int withdrawals, recharges, cavSeen, cavInContact, cavEngaged;
+                CavalryCycleController.TakeCounters(out withdrawals, out recharges,
+                                                    out cavSeen, out cavInContact, out cavEngaged);
                 int detours, unreachable;
                 CavalryRouting.TakeCounters(out detours, out unreachable);
                 string cavalry = " cavWithdrawals=" + withdrawals + " cavRecharges=" + recharges +
-                                 " cavDetours=" + detours + " cavUnreachable=" + unreachable;
+                                 " cavDetours=" + detours + " cavUnreachable=" + unreachable +
+                                 " cavSeen=" + cavSeen +
+                                 " cavInContact=" + cavInContact +
+                                 " cavEngaged=" + cavEngaged;
 
                 int switches, spearsHeld;
                 _weaponChoice.TakeCounters(out switches, out spearsHeld);
 
                 int duels, heldInLine, pileOnBlocked;
                 _engagement.TakeCounters(out duels, out heldInLine, out pileOnBlocked);
+                int crowded, elbowRoom;
+                _crowdRelief.TakeCounters(out crowded, out elbowRoom);
+                string crowd = " crowded=" + crowded + " elbowRoom=" + elbowRoom +
+                               " cavThreats=" + FormationReactionController.TakeCavThreats() +
+                               " bracedHalts=" + FormationReactionController.TakeBracedHalts() +
+                               " directedCharges=" + FormationReactionController.TakeDirectedCharges() +
+                               " shieldStance=" + Patches.ShieldStancePatch.TakeAdjusted() +
+                               " edgeRejects=" + Patches.TacticalPositionPatch.TakeRejected() +
+                               " shockLoosened=" + FormationReactionController.TakeShockLoosened() +
+                               " skirmishHolds=" + FormationReactionController.TakeSkirmishHolds();
+
+                int tiredBodies, rangedTuned;
+                Patches.AgentStatCalculateModelPatch.TakeStatCounters(out tiredBodies, out rangedTuned);
+                crowd += " tiredBodies=" + tiredBodies + " rangedTuned=" + rangedTuned;
+
                 string engagement = " duels=" + duels +
                                     " heldInLine=" + heldInLine +
                                     " pileOnBlocked=" + pileOnBlocked +
                                     " paired=" + _engagement.ManagedCount;
-                TwaLog.Info("pass stats: agents=" + mission.Agents.Count +
-                            " examined=" + _agentsSeen +
-                            " targetOverrides=" + _targetOverrides +
-                            " handSteered=" + _targeting.ManagedCount +
-                            " spacingRefreshes=" + _spacingRefreshes +
-                            " fatigueEvents=" + _fatigueEvents +
-                            " fatigueRefreshes=" + _fatigueRefreshes +
-                            " avgStamina=" + avgStamina +
-                            " posOrders=" + PositioningController.TakeOrdersIssued() +
-                            fireDiscipline +
-                            " weaponBias=" + _weaponBiasChanges +
-                            " weaponSwitches=" + switches +
-                            " spearsHeld=" + spearsHeld +
-                            intent + morale + cavalry + engagement);
+                string line = "agents=" + mission.Agents.Count +
+                              " examined=" + _agentsSeen +
+                              " targetOverrides=" + _targetOverrides +
+                              " handSteered=" + _targeting.ManagedCount +
+                              " spacingRefreshes=" + _spacingRefreshes +
+                              " fatigueEvents=" + _fatigueEvents +
+                              " fatigueRefreshes=" + _fatigueRefreshes +
+                              " postureEvents=" + _postureEvents +
+                              " offBalance=" + _offBalance +
+                              " avgStamina=" + avgStamina +
+                              " posOrders=" + PositioningController.TakeOrdersIssued() +
+                              archers +
+                              fireDiscipline +
+                              " weaponBias=" + _weaponBiasChanges +
+                              " weaponSwitches=" + switches +
+                              " spearsHeld=" + spearsHeld +
+                              intent + morale + cavalry + engagement + crowd;
+
+                TwaLog.Info("pass stats: " + line);
+
+                // Fed from the ASSEMBLED LINE rather than from forty separate call sites. That is
+                // deliberate: the battle summary can then never disagree with what the log shows,
+                // and a counter added later is picked up without anyone having to remember to
+                // register it in a second place. Drift between the two would be worse than having
+                // no summary at all, because a summary is trusted.
+                AccumulateInto(line);
                 _agentsSeen = 0;
                 _targetOverrides = 0;
                 _spacingRefreshes = 0;
                 _fatigueEvents = 0;
                 _fatigueRefreshes = 0;
+                // Both feature-25 counters reset HERE like every other one. Leaving them out was
+                // a real defect: `offBalance` is a sighting count per heartbeat, not a running
+                // total, and AccumulateInto sums the printed line — so a counter that never
+                // resets is added to the battle ledger again on every heartbeat, growing
+                // quadratically. The ledger exists to be trusted; a counter it cannot report
+                // honestly is worse than no counter.
+                _postureEvents = 0;
+                _offBalance = 0;
                 _weaponBiasChanges = 0;
                 _intentRefreshes = 0;
                 _engagementChanges = 0;
@@ -334,6 +444,32 @@ namespace TacticalWarfareAI.Missions
                     if (_engagement.Evaluate(mission, agent)) _engagementChanges++;
                 }
 
+                // FEATURE 16 gives a crowded man room to swing. Like 14 it costs no stat refresh
+                // — it moves where he wants to stand, not what his body can do — so it also sits
+                // outside statBudget. It runs AFTER 14 on purpose: 14 decides who he is fighting,
+                // and only then does it make sense to ask whether he has room to fight there.
+                if (TwaSettings.EnableCrowdRelief)
+                {
+                    _crowdRelief.Evaluate(mission, agent, FatigueStore.Now);
+                }
+
+                // FEATURE 25 records which recovery rate applies to this man from here on. It has
+                // to happen on the main thread and it cannot be derived on a pure read, which is
+                // why the agent pass carries it: a man is therefore at most one pass interval
+                // behind on which rate he is using, the same staleness everything else accepts.
+                if (TwaSettings.EnableComposure)
+                {
+                    Agent pressing = agent.ImmediateEnemy;
+                    bool engaged = pressing != null && pressing.IsActive();
+
+                    PostureStore.Settle(agent, FatigueStore.Now, engaged);
+
+                    if (PostureStore.FractionOf(agent.Index, FatigueStore.Now) < TwaSettings.ComposureThreshold)
+                    {
+                        _offBalance++;
+                    }
+                }
+
                 if (TwaSettings.EnableSpacingControl && statBudget > 0)
                 {
                     if (_spacing.Evaluate(mission, agent))
@@ -360,7 +496,15 @@ namespace TacticalWarfareAI.Missions
 
                 // FEATURES 9 + 10: same story as spacing — the disposition only reaches the
                 // engine when the stat model re-runs, so it draws on the shared refresh budget.
-                if ((TwaSettings.EnableCombatHesitation || TwaSettings.EnableOpponentReading) &&
+                //
+                // THE GATE MUST NAME EVERY FEATURE THAT LIVES INSIDE Evaluate. It listed only 9
+                // and 10, which silently disabled 13 and 25 whenever both of those were off —
+                // the same hand-maintained-list defect that had already killed two features on
+                // the night of 31 July. Add a feature to MeleeIntentController and it goes here
+                // in the same commit; better still, ask whether it belongs in
+                // TwaSettings.AnyAgentPassFeature's shape instead of a fourth condition.
+                if ((TwaSettings.EnableCombatHesitation || TwaSettings.EnableOpponentReading ||
+                     TwaSettings.EnableAntiCavalrySpear || TwaSettings.EnableComposure) &&
                     statBudget > 0)
                 {
                     if (_meleeIntent.Evaluate(mission, agent))
@@ -414,35 +558,75 @@ namespace TacticalWarfareAI.Missions
         public override void OnMeleeHit(Agent attacker, Agent victim, bool isCanceled, AttackCollisionData collisionData)
         {
             base.OnMeleeHit(attacker, victim, isCanceled, collisionData);
-            if (_disabled || isCanceled || !TwaSettings.EnableCombatFatigue) return;
+            if (_disabled || isCanceled) return;
+
+            bool fatigue = TwaSettings.EnableCombatFatigue;
+            bool composure = TwaSettings.EnableComposure;
+            if (!fatigue && !composure) return;
 
             float now = FatigueStore.Now;
+            CombatCollisionResult result = collisionData.CollisionResult;
 
+            // FEATURE 25 rides along with feature 5 rather than hooking the blow separately.
+            // Both want the same four facts about the same event, and a second subscription would
+            // mean two places to keep in step every time this method changes.
             if (IsFatigueEligible(attacker))
             {
-                FatigueStore.Drain(attacker.Index, TwaSettings.SwingStaminaCost, now);
-                _fatigueEvents++;
+                if (fatigue)
+                {
+                    FatigueStore.Drain(attacker.Index, TwaSettings.SwingStaminaCost, now);
+                    _fatigueEvents++;
+                }
+                if (composure)
+                {
+                    PostureStore.Drain(attacker, TwaSettings.PostureSwingCost, now);
+                    _postureEvents++;
+                }
             }
 
             if (!IsFatigueEligible(victim)) return;
 
-            CombatCollisionResult result = collisionData.CollisionResult;
             if (result == CombatCollisionResult.Blocked ||
                 result == CombatCollisionResult.Parried ||
                 result == CombatCollisionResult.ChamberBlocked)
             {
-                float cost = collisionData.AttackBlockedWithShield
-                    ? TwaSettings.ShieldBlockStaminaCost
-                    : TwaSettings.ParryStaminaCost;
-                FatigueStore.Drain(victim.Index, cost, now);
-                _fatigueEvents++;
+                bool onShield = collisionData.AttackBlockedWithShield;
+
+                if (fatigue)
+                {
+                    FatigueStore.Drain(victim.Index,
+                                       onShield ? TwaSettings.ShieldBlockStaminaCost
+                                                : TwaSettings.ParryStaminaCost,
+                                       now);
+                    _fatigueEvents++;
+                }
+                if (composure)
+                {
+                    // A parry costs less composure than a shield block: turning a blow with the
+                    // weapon is the skilled answer and should be worth something.
+                    PostureStore.Drain(victim,
+                                       onShield ? TwaSettings.PostureShieldBlockCost
+                                                : TwaSettings.PostureParryCost,
+                                       now);
+                    _postureEvents++;
+                }
             }
             else if (result == CombatCollisionResult.StrikeAgent && collisionData.InflictedDamage > 0)
             {
-                FatigueStore.Drain(victim.Index,
-                                   collisionData.InflictedDamage * TwaSettings.HitStaminaCostPerDamage,
-                                   now);
-                _fatigueEvents++;
+                if (fatigue)
+                {
+                    FatigueStore.Drain(victim.Index,
+                                       collisionData.InflictedDamage * TwaSettings.HitStaminaCostPerDamage,
+                                       now);
+                    _fatigueEvents++;
+                }
+                if (composure)
+                {
+                    PostureStore.Drain(victim,
+                                       collisionData.InflictedDamage * TwaSettings.PostureHitCostPerDamage,
+                                       now);
+                    _postureEvents++;
+                }
             }
         }
 
@@ -465,6 +649,8 @@ namespace TacticalWarfareAI.Missions
             if (affectedAgent == null) return;
             _targeting.OnAgentRemoved(affectedAgent);
             _engagement.OnAgentRemoved(affectedAgent);
+            _crowdRelief.OnAgentRemoved(affectedAgent);
+            PostureStore.Clear(affectedAgent.Index);
             AgentTuningStore.Clear(affectedAgent.Index);
             FatigueStore.Clear(affectedAgent.Index);
         }
@@ -495,6 +681,8 @@ namespace TacticalWarfareAI.Missions
 
             _targeting.OnAgentRemoved(affectedAgent);
             _engagement.OnAgentRemoved(affectedAgent);
+            _crowdRelief.OnAgentRemoved(affectedAgent);
+            PostureStore.Clear(affectedAgent.Index);
             AgentTuningStore.Clear(affectedAgent.Index);
             FatigueStore.Clear(affectedAgent.Index);
         }
@@ -528,13 +716,22 @@ namespace TacticalWarfareAI.Missions
 
             AgentTuningStore.Reset();
             FatigueStore.Reset();
+            PostureStore.Reset();
+            FormationReactionController.ReleaseAllHolds();
             FormationReactionController.Reset();
-            PositioningController.Reset();
+            // ReleaseAll on teardown: 6c leaves the archer formations in a borrowed arrangement
+            // and the mission is ending, so this is the last chance to give it back.
+            PositioningController.ReleaseAll();
             FireDisciplineController.Reset();
             MoraleController.Reset();
             CavalryCycleController.Reset();
             CavalryRouting.Reset();
             _started = false; // allow a clean re-init if this instance is ever reused
+
+            // The whole battle in one block, so nobody has to sample heartbeats by eye and
+            // conclude from four of them that a feature is dead. That has happened twice.
+            FeatureLedger.Report();
+
             TwaLog.Info("Mission logic detached.");
         }
     }

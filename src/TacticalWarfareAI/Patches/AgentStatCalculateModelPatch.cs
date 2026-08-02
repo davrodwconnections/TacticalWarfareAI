@@ -103,18 +103,52 @@ namespace TacticalWarfareAI.Patches
                 float skill = TroopTier.SkillFactorOf(agent);
                 AgentTuning tuning = AgentTuningStore.Get(agent.Index);
 
+                // The player's own combat-difficulty setting scales every skill-derived knob
+                // below. Without this the mod ignored a slider the player deliberately moved:
+                // an army fought identically on Easy and on Realistic. Applied to `skill` rather
+                // than to each knob so it reaches features 2, 9, 10 and 17 in one place.
+                skill *= TwaSettings.DifficultyFactor();
+
                 // FEATURE 5: fatigue lowers the effective skill the melee knobs are computed
                 // from, so exhaustion degrades exactly the behaviours that skill improves —
                 // blocking, parry timing, feints — instead of some parallel set of numbers.
+                float staminaFraction = 1f;
                 if (TwaSettings.EnableCombatFatigue)
                 {
                     float stamina = FatigueStore.GetStamina(agent.Index, FatigueStore.Now);
+                    staminaFraction = stamina / FatigueStore.FullStamina;
+                    if (staminaFraction < 0f) staminaFraction = 0f;
+                    if (staminaFraction > 1f) staminaFraction = 1f;
+
                     skill *= FatigueStore.MultiplierFor(stamina);
                 }
 
                 if (TwaSettings.EnableMeleeSkillScaling)
                 {
                     ApplyMeleeCompetence(props, skill);
+                }
+
+                // FEATURE 17: tiredness in the body, not only in the judgement. Feature 5 alone
+                // made an exhausted man decide worse while still moving like a fresh one, which
+                // reads as unfair rather than as tired. These are the fields the engine uses for
+                // how the body actually performs.
+                if (TwaSettings.EnableCombatFatigue && TwaSettings.EnablePhysicalFatigue)
+                {
+                    ApplyPhysicalFatigue(props, staminaFraction);
+
+                    // Only counted when the man is tired enough for it to be visible. Counting
+                    // every call would report a number the size of the army whether the feature
+                    // was doing anything or not, which is worse than no counter at all.
+                    if (staminaFraction < 0.9f) _tiredBodies++;
+                }
+
+                // FEATURE 18: a recruit and a veteran should not shoot alike. Nothing in this mod
+                // wrote a single ranged property before this — archer accuracy was entirely the
+                // engine's, identical for every man on the field.
+                if (TwaSettings.EnableRangedSkill && IsWieldingRanged(agent))
+                {
+                    ApplyRangedCompetence(props, skill);
+                    _rangedTuned++;
                 }
 
                 if (TwaSettings.EnableSpacingControl)
@@ -158,6 +192,94 @@ namespace TacticalWarfareAI.Patches
         /// AiRandomizedDefendDirectionChance (no more random guessing on defence). Those are
         /// the levers used below; there is no hidden feint flag being unlocked here.
         /// </summary>
+        // Counters for features 17 and 18. Without one, there is no way to tell a feature that
+        // ran and had no visible effect from one that never executed — and this project has
+        // shipped several of the latter believing they were the former.
+        private static int _tiredBodies;
+        private static int _rangedTuned;
+
+        /// <summary>Read-and-reset for the mission-logic heartbeat.</summary>
+        public static void TakeStatCounters(out int tiredBodies, out int rangedTuned)
+        {
+            tiredBodies = _tiredBodies;
+            rangedTuned = _rangedTuned;
+            _tiredBodies = 0;
+            _rangedTuned = 0;
+        }
+
+        /// <summary>Is this man holding a bow, crossbow or thrown weapon right now?</summary>
+        private static bool IsWieldingRanged(Agent agent)
+        {
+            MissionWeapon w = agent.WieldedWeapon;
+            if (w.IsEmpty) return false;
+
+            var usage = w.CurrentUsageItem;
+            return usage != null && usage.IsRangedWeapon;
+        }
+
+        /// <summary>
+        /// FEATURE 17 — tiredness in the body.
+        ///
+        /// Feature 5 already bends the melee JUDGEMENT knobs with stamina, so a spent man blocks
+        /// worse and mistimes his parries. What was missing is that he also swings slower, walks
+        /// slower and takes longer to steady a bow. Without that half, exhaustion reads as the
+        /// game cheating rather than as a man who has been fighting for ten minutes in armour.
+        ///
+        /// Multiplies rather than assigns, so it composes with whatever the underlying model —
+        /// vanilla, ROT, NavalDLC — decided this man's body could do.
+        /// </summary>
+        private static void ApplyPhysicalFatigue(AgentDrivenProperties p, float stamina)
+        {
+            float strength = Clamp(TwaSettings.PhysicalFatigueStrength, 0f, 1f);
+            if (strength <= 0f) return;
+
+            // Each floor is how much of the stat survives at zero stamina. Movement is punished
+            // least: a knackered man still walks, he just cannot fight well. Swing speed is
+            // punished carefully — this is the exact stat that was reported as feeling wrong
+            // when it was too low, so the floor stays high and the whole effect is scalable.
+            p.SwingSpeedMultiplier              *= Blend(1f, Lerp(TwaSettings.FatigueSwingFloor,   1f, stamina), strength);
+            p.ThrustOrRangedReadySpeedMultiplier *= Blend(1f, Lerp(TwaSettings.FatigueSwingFloor,  1f, stamina), strength);
+            p.HandlingMultiplier                *= Blend(1f, Lerp(TwaSettings.FatigueHandlingFloor, 1f, stamina), strength);
+            p.OffhandWeaponDefendSpeedMultiplier *= Blend(1f, Lerp(TwaSettings.FatigueHandlingFloor, 1f, stamina), strength);
+            p.MaxSpeedMultiplier                *= Blend(1f, Lerp(TwaSettings.FatigueMoveFloor,    1f, stamina), strength);
+            p.ReloadSpeed                       *= Blend(1f, Lerp(TwaSettings.FatigueHandlingFloor, 1f, stamina), strength);
+
+            // Higher is WORSE here: it is how long the man must hold still before his shot is at
+            // its best. A tired archer takes longer to steady.
+            p.WeaponBestAccuracyWaitTime        *= Blend(1f, Lerp(1.35f, 1f, stamina), strength);
+        }
+
+        /// <summary>
+        /// FEATURE 18 — a recruit and a veteran do not shoot alike.
+        ///
+        /// Before this the mod wrote not one ranged property: every archer on the field, levy or
+        /// royal huntsman, aimed with exactly the engine's default hand. All the melee work of
+        /// features 2, 9 and 10 had no counterpart for the men who do most of the killing at
+        /// range.
+        ///
+        /// Error fields are INVERTED — larger is worse — so they lerp from a big number at zero
+        /// skill down to a small one at full.
+        /// </summary>
+        private static void ApplyRangedCompetence(AgentDrivenProperties p, float skill)
+        {
+            float strength = Clamp(TwaSettings.RangedSkillStrength, 0f, 1f);
+            if (strength <= 0f) return;
+
+            // How often he looses at all. A veteran keeps up a steady rate; a levy dithers.
+            p.AiShootFreq            = Blend(p.AiShootFreq,            Lerp(0.15f, 0.90f, skill), strength);
+
+            // Aiming error. Bigger = worse, hence the descending lerp.
+            p.AiShooterError         = Blend(p.AiShooterError,         Lerp(0.030f, 0.004f, skill), strength);
+            p.AiRangerLeadErrorMin   = Blend(p.AiRangerLeadErrorMin,   Lerp(-0.60f, -0.05f, skill), strength);
+            p.AiRangerLeadErrorMax   = Blend(p.AiRangerLeadErrorMax,   Lerp(0.60f,  0.05f, skill), strength);
+            p.AiRangerVerticalErrorMultiplier   = Blend(p.AiRangerVerticalErrorMultiplier,   Lerp(0.90f, 0.10f, skill), strength);
+            p.AiRangerHorizontalErrorMultiplier = Blend(p.AiRangerHorizontalErrorMultiplier, Lerp(0.90f, 0.10f, skill), strength);
+
+            // How much moving and swaying spoils the shot. A trained man is steadier.
+            p.WeaponMaxMovementAccuracyPenalty  = Blend(p.WeaponMaxMovementAccuracyPenalty,  Lerp(0.40f, 0.08f, skill), strength);
+            p.WeaponMaxUnsteadyAccuracyPenalty  = Blend(p.WeaponMaxUnsteadyAccuracyPenalty,  Lerp(0.40f, 0.08f, skill), strength);
+        }
+
         private static void ApplyMeleeCompetence(AgentDrivenProperties p, float skill)
         {
             float strength = Clamp(TwaSettings.MeleeSkillStrength, 0f, 1f);
@@ -189,6 +311,29 @@ namespace TacticalWarfareAI.Patches
 
             // --- offence, including the feint-like behaviour -----------------------------
             p.AIDecideOnAttackChance                        = Blend(p.AIDecideOnAttackChance,                        Lerp(0.10f, 0.90f, skill),      strength);
+            // The field this mod never wrote, and the reason vanilla melee looks like two rows of
+            // machines taking turns. The engine's own description: "chance of attack instead of
+            // anything else; at 0 the AI never attacks on its own". AIDecideOnAttackChance is a
+            // different question — that one is "having decided to act, do I swing". This one
+            // decides whether he acts at all this beat, which is what produces the pauses,
+            // circling and feeling-out that a real fight is mostly made of.
+            //
+            // OFF BY DEFAULT, AND THAT IS A RESULT, NOT AN OVERSIGHT. Realistic Battle Mod runs
+            // 0.10-0.15 here and its combat is admired for being patient. Copying it at a
+            // supposedly safer 0.15-0.35 was still far too low, because THIS MOD ALREADY HAS A
+            // HESITATION FEATURE. Stacking the two produced exactly what feature 9 had just been
+            // retuned to eliminate: two ranks standing still, waiting for each other, described
+            // from the battlefield as "a children's game". RBM can afford these numbers because
+            // it has no feature 9; this mod cannot.
+            //
+            // Left in, switchable, with the range exposed — it is a real engine lever and worth
+            // revisiting deliberately, with feature 9 weakened to make room for it. It is not
+            // worth having on by accident.
+            if (TwaSettings.EnableAttackOnDecide)
+            {
+                p.AIAttackOnDecideChance                    = Blend(p.AIAttackOnDecideChance,
+                    Lerp(TwaSettings.AttackOnDecideMin, TwaSettings.AttackOnDecideMax, skill),      strength);
+            }
             p.AIAttackOnParryChance                         = Blend(p.AIAttackOnParryChance,                         Lerp(0.05f, 0.65f, skill),      strength); // riposte
             p.AiAttackOnParryTiming                         = Blend(p.AiAttackOnParryTiming,                         Lerp(-0.30f, 0.40f, skill),     strength);
             p.AiAttackCalculationMaxTimeFactor              = Blend(p.AiAttackCalculationMaxTimeFactor,              Lerp(0.35f, 1.00f, skill),      strength);
@@ -323,6 +468,18 @@ namespace TacticalWarfareAI.Patches
                 p.AIDecideOnAttackChance = Clamp(p.AIDecideOnAttackChance * tuning.AggressionBias, 0f, 1f);
                 p.AiDecideOnAttackContinueAction =
                     Clamp(p.AiDecideOnAttackContinueAction * tuning.AggressionBias, 0f, 1f);
+
+                // Only meaningful when the mod owns this field at all; when it is left to the
+                // engine, biasing it here would quietly reintroduce the passivity that switching
+                // it off was meant to remove.
+                if (TwaSettings.EnableAttackOnDecide)
+                {
+                    // Must scale with the other two, or feature 9's surge would be half-hearted:
+                    // a man chosen to press the attack would still refuse to act on most beats,
+                    // because AIAttackOnDecideChance gates whether he does anything at all.
+                    p.AIAttackOnDecideChance =
+                        Clamp(p.AIAttackOnDecideChance * tuning.AggressionBias, 0f, 1f);
+                }
             }
 
             if (Math.Abs(tuning.GuardBias - 1f) > 0.001f)
