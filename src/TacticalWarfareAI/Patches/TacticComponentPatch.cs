@@ -71,6 +71,15 @@ namespace TacticalWarfareAI.Patches
 
             try
             {
+                // FEATURE 26 RUNS BEFORE EVERYTHING ELSE ON THIS BEAT. It is the only thing here
+                // that decides what a formation is TRYING to do; every controller below reacts to
+                // a formation that has already made up its mind. Running it last would mean each
+                // beat's orders were issued against the previous beat's decision.
+                //
+                // It takes nothing and holds nothing — the decision is a value the others read —
+                // so unlike every other entry in this list its ordering cannot strand engine state.
+                if (TwaSettings.EnableFormationMindset) FormationMindset.OnTacticTicked(__instance);
+
                 // The cavalry cycle runs FIRST: it decides whether a squadron is riding clear
                 // this beat, and the pincer logic then asks it (OwnsMovement) before issuing a
                 // movement order of its own. The other order would let the pincer aim a

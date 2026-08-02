@@ -41,7 +41,7 @@ who are afraid, who carry a sidearm for a reason, and who use the ground.
 | 13 | The spear stays in hand while horsemen are near, whoever the man is currently fighting |
 | 14 | Each man claims an opponent; nobody piles six-on-one while others stand idle |
 | 15 | Cavalry routes around its own infantry instead of through it |
-| 16 | Elbow room: a crushed man shoulders his neighbours aside — sideways, never backwards |
+| ~~16~~ | ~~Elbow room~~ — **withdrawn, off by default.** It failed twice in real battles with the same report both times: "they stay apart, they do not fight". See below |
 | 17 | Tiredness in the body, not only the judgement: slower swings, heavier handling |
 | 18 | A levy and a royal huntsman no longer shoot alike |
 | 19 | Infantry halts to receive a charge instead of walking into it |
@@ -51,7 +51,27 @@ who are afraid, who carry a sidearm for a reason, and who use the ground.
 | 23 | The defensive tactic refuses ground with its back to the map edge |
 | 24 | Skirmishers empty their javelins at throwing distance before closing |
 | 25 | Composure: a man beaten off balance fights cautiously, and the men around him turn on him |
+| 26 | Formations decide for themselves: press, hold, go round a busy flank, close up, or give ground |
 
+### Feature 16 was withdrawn, and why that is written down
+
+It shoved men sideways to make room to swing. Measured across one battle:
+
+```
+crowded  20688      elbowRoom  19974      duels  3876
+```
+
+96.5% of the men it examined were judged crowded and pushed — **five pushes for every duel fought**.
+It was never a relief valve for a packed man; it was a steady sideways force on almost the whole
+army, continuously.
+
+Two fixes were attempted first, and both were aimed at the wrong thing: the push direction, then
+the push distance. The real faults were that five allies inside a 4 m radius is ordinary formation
+density rather than crowding, that normalising a vector after stripping its backwards component
+turns a noise-sized remainder into a full-sized shove in an arbitrary direction, and that
+`SetTargetPosition` competes with the engine's own walk toward the enemy.
+
+That third one is why feature 26 exists.
 Two settings are **off by default** after failing in a real battle and should not be enabled
 without re-testing: `EnableAttackOnDecide` and `EnableDifficultyScaling`. The reason is written
 beside each one.

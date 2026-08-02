@@ -95,6 +95,7 @@ namespace TacticalWarfareAI.Core
                     || EnableDirectedCharge         // 21
                     || EnableSkirmishHold           // 24
                     || EnableMoraleShock            // 11
+                    || EnableFormationMindset       // 26
                     || EnableCavalryCycle;          // 12
             }
         }
@@ -683,6 +684,53 @@ namespace TacticalWarfareAI.Core
         /// </summary>
         public static bool EnableSkirmishHold = true;
 
+        // ------------------------------------------------------------------ feature 26
+        /// <summary>
+        /// FEATURE 26 — the formation decides for itself, and votes in the engine's own arbiter.
+        ///
+        /// The architectural change: instead of seizing a formation's MovementOrder after the
+        /// engine has decided, the mod scales the weights FindBestBehavior is choosing between.
+        /// See FormationMindset for why that ends a whole class of defect rather than adding a
+        /// behaviour.
+        /// </summary>
+        public static bool EnableFormationMindset = true;
+
+        /// <summary>
+        /// Seconds a formation sticks with a decision before re-examining it.
+        ///
+        /// HYSTERESIS, NOT AN OPTIMISATION. A formation that re-decides every beat oscillates
+        /// between charging and falling back, and an oscillating formation walks in place. That
+        /// is the same failure feature 16 produced by re-aiming men every 2.5 s. Do not lower
+        /// this to make the AI "more responsive"; responsive is what it is called on the way to
+        /// twitchy.
+        /// </summary>
+        public static float MindsetCommitSeconds = 12f;
+
+        /// <summary>Local power ratio below which a formation is losing where it stands.</summary>
+        public static float MindsetBrokenOdds = 0.55f;
+
+        /// <summary>Fraction of the formation already lost before falling back is considered.</summary>
+        public static float MindsetSpentFraction = 0.35f;
+
+        /// <summary>Local power ratio below which a formation looks for friends instead of a fight.</summary>
+        public static float MindsetWeakOdds = 0.8f;
+
+        /// <summary>Local power ratio above which going round the end becomes worth it.</summary>
+        public static float MindsetStrongOdds = 1.35f;
+
+        /// <summary>
+        /// Multiplier applied to behaviours that match the decision. Deliberately moderate: it
+        /// moves the odds inside FindBestBehavior, it does not decide the vote by itself.
+        /// </summary>
+        public static float MindsetFavour = 1.6f;
+
+        /// <summary>
+        /// Multiplier applied to behaviours that contradict the decision. Kept well above zero —
+        /// crushing the engine's options is how AttackOnDecide produced two armies staring at each
+        /// other across the field.
+        /// </summary>
+        public static float MindsetDiscourage = 0.6f;
+
         /// <summary>Fraction (0..1) of the men who must still be carrying something to throw.</summary>
         public static float SkirmishThrowerRatio = 0.4f;
 
@@ -1057,6 +1105,15 @@ namespace TacticalWarfareAI.Core
                 case "ComposureGuardCeiling":   ComposureGuardCeiling   = ParseFloat(value, ComposureGuardCeiling); break;
                 case "BrokenPostureTargetBonus": BrokenPostureTargetBonus = ParseFloat(value, BrokenPostureTargetBonus); break;
                 case "EnableSkirmishHold":      EnableSkirmishHold      = ParseBool(value, EnableSkirmishHold); break;
+
+                case "EnableFormationMindset":  EnableFormationMindset  = ParseBool(value, EnableFormationMindset); break;
+                case "MindsetCommitSeconds":    MindsetCommitSeconds    = ParseFloat(value, MindsetCommitSeconds); break;
+                case "MindsetBrokenOdds":       MindsetBrokenOdds       = ParseFloat(value, MindsetBrokenOdds); break;
+                case "MindsetSpentFraction":    MindsetSpentFraction    = ParseFloat(value, MindsetSpentFraction); break;
+                case "MindsetWeakOdds":         MindsetWeakOdds         = ParseFloat(value, MindsetWeakOdds); break;
+                case "MindsetStrongOdds":       MindsetStrongOdds       = ParseFloat(value, MindsetStrongOdds); break;
+                case "MindsetFavour":           MindsetFavour           = ParseFloat(value, MindsetFavour); break;
+                case "MindsetDiscourage":       MindsetDiscourage       = ParseFloat(value, MindsetDiscourage); break;
                 case "SkirmishThrowerRatio":    SkirmishThrowerRatio    = ParseFloat(value, SkirmishThrowerRatio); break;
                 case "SkirmishRangeFraction":   SkirmishRangeFraction   = ParseFloat(value, SkirmishRangeFraction); break;
                 case "SkirmishMinDistance":     SkirmishMinDistance     = ParseFloat(value, SkirmishMinDistance); break;

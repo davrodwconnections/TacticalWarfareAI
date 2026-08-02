@@ -158,6 +158,20 @@ namespace TacticalWarfareAI.Core
             set => Discard(value);
         }
 
+        [SettingPropertyText("26. The formation decides for itself", Order = 26, RequireRestart = false,
+            HintText = "The architecture change. Instead of seizing a formation's orders after the game " +
+                       "has already decided, the mod now votes inside the game's own decision layer: a " +
+                       "formation judges the odds where it stands and either presses, holds, goes round " +
+                       "the end of a line that is busy elsewhere, closes up on friends, or gives ground " +
+                       "in order. Because nothing is taken from the engine, nothing can be left stranded " +
+                       "by it. Siege behaviour is deliberately untouched. Switch it in the config file.")]
+        [SettingPropertyGroup("Features", GroupOrder = 1)]
+        public string Feature26
+        {
+            get => OnOff(TwaSettings.EnableFormationMindset);
+            set => Discard(value);
+        }
+
         [SettingPropertyText("25. Composure", Order = 25, RequireRestart = false,
             HintText = "Balance inside a single exchange, as distinct from feature 5's stamina, which is " +
                        "endurance across a battle. Blocking heavy blows costs composure; a man who has lost " +

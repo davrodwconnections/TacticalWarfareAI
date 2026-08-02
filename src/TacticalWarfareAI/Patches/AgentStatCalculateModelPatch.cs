@@ -156,7 +156,21 @@ namespace TacticalWarfareAI.Patches
                     ApplyWeaponReachSpacing(agent, props, tuning);
                 }
 
-                if (TwaSettings.EnableWeaponChoice)
+                // EITHER FLAG, not just feature 8's. Both features write the same weapon-favour
+                // group, and this is the only path by which that group reaches the engine.
+                //
+                // Gated on EnableWeaponChoice alone, feature 13 was silently dead whenever
+                // feature 8 was off: WeaponChoiceController still ran its anti-cavalry branch,
+                // still wrote the bias, still ticked `spearsHeld` — and the numbers were then
+                // dropped on the floor here. A counter that moves while the feature does nothing
+                // is worse than a counter stuck at zero, because it reads as proof of life.
+                //
+                // It never showed in the standalone mod, where both default to on. It surfaces
+                // the moment feature 8 is switched off and 13 left on, which is exactly the
+                // configuration the RBM patch ships: RBM has its own weapon-favour system and no
+                // cavalry contact test at all. The mission logic already gated the pass on both
+                // flags; this was the one place that did not agree with it.
+                if (TwaSettings.EnableWeaponChoice || TwaSettings.EnableAntiCavalrySpear)
                 {
                     ApplyWeaponPreference(props, tuning);
                 }

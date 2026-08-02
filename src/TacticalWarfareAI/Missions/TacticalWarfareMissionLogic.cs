@@ -68,6 +68,20 @@ namespace TacticalWarfareAI.Missions
         private int _postureEvents;
         private int _offBalance;
 
+        /// <summary>
+        /// Feature 26: decisions taken, how they split, and how many behaviour weights our vote
+        /// actually moved inside FindBestBehavior.
+        ///
+        /// weightsScaled IS THE ONE THAT MATTERS. mindsetDecisions only says the mod formed an
+        /// opinion; weightsScaled says the opinion reached the engine's arbiter. Decisions rising
+        /// while weightsScaled stays at zero means every behaviour we care about is classifying as
+        /// Neutral — the feature would be thinking hard and changing nothing.
+        /// </summary>
+        private int _mindsetDecisions;
+        private int _mindsetPressing;
+        private int _mindsetYielding;
+        private int _weightsScaled;
+
         public TacticalWarfareMissionLogic()
         {
             // Spacing needs to ask the engagement controller whether a man is already paired
@@ -117,6 +131,10 @@ namespace TacticalWarfareAI.Missions
             _fatigueRefreshes = 0;
             _postureEvents = 0;
             _offBalance = 0;
+            _mindsetDecisions = 0;
+            _mindsetPressing = 0;
+            _mindsetYielding = 0;
+            _weightsScaled = 0;
             _weaponBiasChanges = 0;
             _intentRefreshes = 0;
             _engagementChanges = 0;
@@ -139,6 +157,8 @@ namespace TacticalWarfareAI.Missions
             _crowdRelief.Reset();
             Patches.ShieldStancePatch.Reset();
             Patches.TacticalPositionPatch.Reset();
+            Patches.BehaviorWeightPatch.Reset();
+            FormationMindset.Reset();
 
             TwaLog.Info("Mission logic active via " + source +
                         " (scene: " + (Mission != null ? Mission.SceneName : "?") + ").");
@@ -322,6 +342,11 @@ namespace TacticalWarfareAI.Missions
                                " shockLoosened=" + FormationReactionController.TakeShockLoosened() +
                                " skirmishHolds=" + FormationReactionController.TakeSkirmishHolds();
 
+                // Feature 26. Collected here, immediately before the line is assembled, so the
+                // read-and-reset happens exactly once per heartbeat like every other counter.
+                FormationMindset.TakeCounters(out _mindsetDecisions, out _mindsetPressing, out _mindsetYielding);
+                _weightsScaled = Patches.BehaviorWeightPatch.TakeScaled();
+
                 int tiredBodies, rangedTuned;
                 Patches.AgentStatCalculateModelPatch.TakeStatCounters(out tiredBodies, out rangedTuned);
                 crowd += " tiredBodies=" + tiredBodies + " rangedTuned=" + rangedTuned;
@@ -339,6 +364,10 @@ namespace TacticalWarfareAI.Missions
                               " fatigueRefreshes=" + _fatigueRefreshes +
                               " postureEvents=" + _postureEvents +
                               " offBalance=" + _offBalance +
+                              " mindsetDecisions=" + _mindsetDecisions +
+                              " pressing=" + _mindsetPressing +
+                              " yielding=" + _mindsetYielding +
+                              " weightsScaled=" + _weightsScaled +
                               " avgStamina=" + avgStamina +
                               " posOrders=" + PositioningController.TakeOrdersIssued() +
                               archers +
@@ -369,6 +398,10 @@ namespace TacticalWarfareAI.Missions
                 // honestly is worse than no counter.
                 _postureEvents = 0;
                 _offBalance = 0;
+                _mindsetDecisions = 0;
+                _mindsetPressing = 0;
+                _mindsetYielding = 0;
+                _weightsScaled = 0;
                 _weaponBiasChanges = 0;
                 _intentRefreshes = 0;
                 _engagementChanges = 0;
@@ -726,6 +759,14 @@ namespace TacticalWarfareAI.Missions
             MoraleController.Reset();
             CavalryCycleController.Reset();
             CavalryRouting.Reset();
+
+            // FEATURE 26. Nothing to release — the mindset takes no engine state, which is the
+            // whole point of it — but the decision dictionary holds Formation references from the
+            // battle that is ending, and its commit timestamps are on that mission's clock. Left
+            // behind, the next battle would open with stale decisions attached to dead formations.
+            Patches.BehaviorWeightPatch.Reset();
+            FormationMindset.Reset();
+
             _started = false; // allow a clean re-init if this instance is ever reused
 
             // The whole battle in one block, so nobody has to sample heartbeats by eye and

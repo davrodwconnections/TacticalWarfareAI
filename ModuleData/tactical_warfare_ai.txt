@@ -9,7 +9,7 @@
 # preserving it. This exists because it already went wrong once: ReferenceWeaponReach moved
 # from centimetres (110) to metres (1.10), the installer helpfully kept the old file, and a
 # freshly fixed bug came straight back on the next launch.
-ConfigSchema = 3
+ConfigSchema = 4
 
 # ---------------------------------------------------------------- master switches
 EnableFormationIntelligence = true
@@ -643,10 +643,15 @@ PostureBase             = 30
 PostureFromSkill        = 80
 PostureFromArmour       = 1
 
-# DOS RITMOS DE RECUPERACION, y esta es la idea propia del mod.
-# RBM recupera a un solo ritmo, siempre, y eso es falso: un hombre con alguien
-# tirandole tajos no recupera el equilibrio igual que uno que se ha salido de la
-# linea. Aqui recupera SIEMPRE, pero descansando va mucho mas rapido.
+# DOS RITMOS DE RECUPERACION.
+# CORRECCION (01-08-2026): aqui decia que esta idea era propia y que RBM
+# recuperaba a un solo ritmo. Es FALSO. Al inventariar RBMAI.dll aparecen
+# StanceLogic.IsAgentInQuickPostureRegen y IsAgentInQuickStaminaRegen: RBM ya
+# tiene su propio estado de recuperacion rapida. La idea coincide, no es nuestra.
+# Lo que si es nuestro es el uso: aqui las dos tasas son ajustables y estan
+# elegidas para que RETIRARSE UN PASO VALGA LA PENA.
+# Un hombre con alguien tirandole tajos no recupera el equilibrio igual que uno
+# que se ha salido de la linea. Recupera SIEMPRE, pero descansando mucho mas rapido.
 # Esa unica asimetria es el sentido de toda la feature: hace que RETIRARSE UN
 # PASO VALGA LA PENA, y el ritmo que produce -presionar, ceder, recuperar,
 # volver a entrar- es justo lo que ya describe la feature 9.
@@ -688,3 +693,82 @@ ComposureGuardCeiling    = 1.30
 # Esto RBM no lo tiene: su sistema de postura nunca llega a la eleccion de
 # objetivo. Es la mitad que hace que una mele parezca una pelea y no una cola.
 BrokenPostureTargetBonus = 40
+
+# =============================================================================
+# FEATURE 26: LA FORMACION DECIDE POR SI MISMA
+# Este es EL cambio de arquitectura del mod, no una feature mas.
+#
+# Hasta la v2.5 cada feature tactica le quitaba algo a la formacion: la 19 le
+# tomaba prestada la orden de movimiento para frenarla, la 24 otra vez para
+# sostenerla, la 6 le daba ordenes de ir a una loma, la 12 le reclamaba el
+# movimiento, la 16 escribia posiciones a sus hombres. Todas tenian que
+# devolver lo prestado por CADA camino de salida, y ademas ponerse de acuerdo
+# entre ellas sobre quien podia tocar que.
+#
+# Eso es un mod peleandose con el motor por el volante, y produjo un fallo
+# concreto y repetido: la feature 16 empujaba a los hombres de lado mientras el
+# motor los caminaba hacia el enemigo, y no hacian ni una cosa ni la otra.
+# "Estan alejados, no pelean", dos veces. El empujon de 1,1 m nunca fue el bug.
+# Competir por el mismo control lo era.
+#
+# QUE HACE AHORA. El motor ya tiene un arbitro: cada formacion guarda un juego
+# de comportamientos, cada uno devuelve una puntuacion, y FindBestBehavior
+# elige. Ahi es donde se decide de verdad "cargar o aguantar o retroceder", y
+# hasta ahora este mod no votaba en esa eleccion: esperaba a que el motor
+# decidiera y luego le pisaba el resultado.
+#
+# Ahora vota. Esta feature decide QUE deberia estar haciendo la formacion, eso
+# se convierte en un multiplicador sobre la escala del propio motor, y
+# FindBestBehavior sigue teniendo la ultima palabra.
+#
+# Y de ahi salen tres cosas que valen el trabajo:
+#   - No se toma prestado nada, asi que no hay nada que devolver. Toda la
+#     familia de fallos "el mod dejo una formacion colgada" no puede ocurrir.
+#   - Un solo dueno de la decision. Las features dejan de negociar entre ellas.
+#   - Otro mod que parchee los mismos comportamientos sigue conviviendo: un
+#     peso escalado es un numero en una escala que definio el motor.
+#
+# LOS ASEDIOS NO SE TOCAN a proposito. Escalas, torres, maquinas y murallas son
+# decisiones de geometria que este mod no ve, y TWA no se ha probado NUNCA en un
+# asedio. Esos comportamientos pasan de largo sin tocar.
+# =============================================================================
+EnableFormationMindset  = true
+
+# Segundos que una formacion se mantiene en su decision antes de reconsiderarla.
+# ES HISTERESIS, NO UNA OPTIMIZACION. Una formacion que decide de nuevo cada
+# latido oscila entre cargar y retroceder, y una formacion que oscila camina sin
+# avanzar - el mismo fallo que produjo la 16 reapuntando hombres cada 2,5 s.
+# No bajarlo para que la IA sea "mas reactiva": reactivo es como se le llama a
+# nervioso justo antes de serlo.
+MindsetCommitSeconds    = 12
+
+# Los cuatro umbrales de la decision, sobre la relacion de fuerzas LOCAL que
+# calcula el propio motor (por encima de 1 somos mas fuertes donde estamos).
+#
+# BATIDA: pierde localmente Y ya ha perdido esa fraccion de sus hombres.
+# Retroceder en orden es lo que salva a una formacion en ese punto; aguantar es
+# lo que la convierte en desbandada, y una desbandada se lleva por delante a las
+# formaciones de al lado.
+#
+# DEBIL PERO ENTERA: sola contra algo mayor. Juntarse con la formacion amiga mas
+# cercana es la respuesta: dos formaciones juntas valen mas que las dos peleando
+# por separado, que es la razon de que existieran las lineas.
+#
+# FUERTE: rodear el extremo de una linea que ya esta peleando con otro es lo mas
+# decisivo que puede hacer la infanteria, y la IA nativa casi nunca lo hace:
+# camina hacia lo que tenga mas cerca.
+MindsetBrokenOdds       = 0.55
+MindsetSpentFraction    = 0.35
+MindsetWeakOdds         = 0.8
+MindsetStrongOdds       = 1.35
+
+# Cuanto pesa nuestro voto. MODERADO A PROPOSITO: mueve las probabilidades
+# dentro del arbitro, no decide la votacion el solo. AttackOnDecide se copio de
+# RBM con el valor de RBM y dejo a los dos ejercitos mirandose de lejos; eso es
+# lo que pasa cuando la opinion del mod aplasta la del motor.
+#
+# El favor y el desanimo son dos ajustes separados a proposito: hacer que una
+# formacion quiera retroceder es una decision distinta de hacer que no quiera
+# cargar, y ajustarlos juntos es como un mod acaba con ejercitos que no entran.
+MindsetFavour           = 1.6
+MindsetDiscourage       = 0.6

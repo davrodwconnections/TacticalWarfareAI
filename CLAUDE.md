@@ -302,25 +302,35 @@ To push straight into the game: `dotnet build -c Release -p:DeployToGame=true`.
 
 ## Status
 
-**All 15 original features have been observed moving their counters in a real battle** — a
-1,300-agent custom field battle with cavalry and archers on both sides, zero errors.
+**Features 1–25 have all been observed moving their counters in a real battle**, across two
+1,300-agent custom field battles on 1 August 2026, with zero errors in either.
 
-**Features 16–25 have never run in one.** Compiling and passing review is not evidence that a
-feature works; traps 1, 2 and 4 above are the proof of that.
+**Feature 26 has never run in one.** Compiling and passing review is not evidence that a feature
+works; traps 1, 2 and 4 above are the proof of that.
+
+Two things in that table are worth reading rather than skimming. Feature 16 is the only feature
+ever withdrawn — its counter moved *more* than almost any other, which is exactly what was wrong
+with it. And features 19–24 were each declared "probably dead" at some point on the strength of a
+handful of heartbeats, before a whole-battle sum showed them firing.
 
 | # | Feature | Observed |
 |---|---|---|
 | 1–15 | the original set | yes, 1-Aug-2026 |
-| 16 | elbow room | counter moved, then the direction was found to be wrong and fixed — **the fix is untested** |
-| 17 | tiredness in the body | no (`tiredBodies`) |
-| 18 | marksmanship by skill | no (`rangedTuned`) |
-| 19 | stand and receive a charge | no (`bracedHalts`) |
-| 20 | arrangement follows the weapon | no (`shockLoosened`) |
-| 21 | the line is aimed | no (`directedCharges`) |
-| 22 | shield posture by rank | no (`shieldStance`) |
-| 23 | refuse ground at the map edge | no (`edgeRejects`) |
-| 24 | throw first, then close | no (`skirmishHolds`) |
-| 25 | composure | no (`postureEvents` / `offBalance`) |
+| ~~16~~ | ~~elbow room~~ | **withdrawn.** 19,974 pushes against 3,876 duels in one battle — five shoves per fight. Off by default; see the class comment before ever re-enabling |
+| 17 | tiredness in the body | yes (`tiredBodies` 414) |
+| 18 | marksmanship by skill | yes (`rangedTuned` 22,794) |
+| 19 | stand and receive a charge | yes (`bracedHalts` 8) |
+| 20 | arrangement follows the weapon | yes (`shockLoosened` 34) |
+| 21 | the line is aimed | yes (`directedCharges` 28) |
+| 22 | shield posture by rank | yes (`shieldStance` 102,989) |
+| 23 | refuse ground at the map edge | yes (`edgeRejects` 10) — dead on the first attempt: the Harmony postfix named its parameter `position` and the engine calls it `tacticalPosition`, so nothing was patched at all |
+| 24 | throw first, then close | yes (`skirmishHolds` 4) — rare, and that is correct: it needs skirmishers not yet in contact |
+| 25 | composure | yes (`postureEvents` 2,875) — but only ~1% of men ever crossed the threshold, so it is **alive and undertuned** |
+| 26 | formations decide for themselves | **no** (`mindsetDecisions` / `weightsScaled`) |
+
+**Sieges remain untested entirely.** Features 6, 12 and the whole positioning layer switch
+themselves off outside a field battle, and `EnableSiegeFireDiscipline` is the only thing that has
+ever been asked to run in one.
 
 ### Fatigue and composure are two clocks, and confusing them will produce nonsense
 
