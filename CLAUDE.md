@@ -371,3 +371,16 @@ Until v1.5.0 the mod did essentially nothing in a siege — four `if (!mission.I
 return;` guards switched features 6, 7, 12 and 15 off entirely. The cavalry ones are correct
 (there is no cavalry in a siege). Fire discipline and feature 4's formation-spacing half now run
 in sieges as well, which is untested and is the obvious next thing to verify.
+
+Antes de trabajar, lee AI_CONTEXT.md.
+Lee PROJECT.md, ARCHITECTURE.md y TASKS.md solo cuando sean relevantes para la tarea.
+Lee CHANGELOG.md solo cuando necesites contexto sobre cambios recientes.
+No inventes contexto ni dupliques documentación. Mantén la documentación sincronizada con el código:
+
+* Si cambia la arquitectura, actualiza `ARCHITECTURE.md`.
+* Si cambia el objetivo o alcance, actualiza `PROJECT.md`.
+* Si cambia el estado de una tarea, actualiza `TASKS.md`.
+* Si aparece una regla, convención o decisión importante, actualiza `AI_CONTEXT.md`.
+* Registra cambios relevantes en `CHANGELOG.md`.
+
+Prioriza siempre el código y la documentación existente como fuente de verdad.
